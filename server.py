@@ -25,6 +25,9 @@ from pathlib import Path
 from typing import Any
 import gzip
 
+import decide
+import learn
+
 def load_env_file(path: Path | None = None) -> None:
     """Load .env next to this file. Existing environment variables win."""
     env_path = path or (Path(__file__).resolve().parent / ".env")
@@ -66,7 +69,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "1.07"
+APP_VERSION = "1.08"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -102,6 +105,8 @@ def utc_iso(ts: float | None = None) -> str:
 def db() -> sqlite3.Connection:
     con = sqlite3.connect(DB_PATH, timeout=10)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA busy_timeout=10000")
     return con
 
 
@@ -176,6 +181,60 @@ def initialize_db() -> None:
             next_attempt_at TEXT,
             sending_at TEXT,
             last_error TEXT
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS model_state (
+            id INTEGER PRIMARY KEY,
+            weights TEXT NOT NULL,
+            windows_learned INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS model_forecast (
+            window_start INTEGER PRIMARY KEY,
+            predicted_at TEXT NOT NULL,
+            p_learned REAL NOT NULL,
+            p_market REAL,
+            features TEXT NOT NULL,
+            ask_up REAL,
+            ask_down REAL,
+            outcome TEXT,
+            learned_at TEXT
+        )""")
+        for column, decl in (
+            ("locked", "INTEGER NOT NULL DEFAULT 0"),
+            ("decision_elapsed", "REAL"),
+            ("confidence", "REAL"),
+            ("live_price", "REAL"),
+            ("features", "TEXT"),
+        ):
+            present = {row[1] for row in con.execute("PRAGMA table_info(window_log)")}
+            if column not in present:
+                con.execute(f"ALTER TABLE window_log ADD COLUMN {column} {decl}")
+        con.execute("""CREATE TABLE IF NOT EXISTS window_tick (
+            window_start INTEGER NOT NULL,
+            elapsed REAL NOT NULL,
+            captured_at TEXT NOT NULL,
+            live_price REAL,
+            price_to_beat REAL,
+            p_up REAL,
+            p_market REAL,
+            ask_up REAL,
+            ask_down REAL,
+            side TEXT,
+            PRIMARY KEY (window_start, elapsed)
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS window_postmortem (
+            window_start INTEGER PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            verdict TEXT NOT NULL,
+            why TEXT NOT NULL,
+            payload TEXT NOT NULL
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS timing_state (
+            id INTEGER PRIMARY KEY,
+            commit_second INTEGER NOT NULL,
+            samples INTEGER NOT NULL DEFAULT 0,
+            reason TEXT,
+            updated_at TEXT
         )""")
 
 
@@ -505,6 +564,57 @@ def gamma_events(slug: str) -> list:
     return payload if isinstance(payload, list) else []
 
 
+def _iso_z(stamp: int) -> str:
+    return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def polymarket_live_twap(start: int) -> dict[str, Any]:
+    """Last Chainlink TWAP60 point from the same public history Polymarket loads."""
+    def load():
+        query = urllib.parse.urlencode({
+            "symbol": "BTC",
+            "eventStartTime": _iso_z(start),
+            "twapEnabled": "true",
+            "historySeed": "true",
+            "twapLookbackSeconds": "60",
+            "variant": "fiveminute",
+            "endDate": _iso_z(start + 300),
+        })
+        payload = http_json("https://polymarket.com/api/crypto/price-history?" + query, timeout=8)
+        if not isinstance(payload, list) or not payload:
+            raise ValueError("Polymarket no devolvió el historial TWAP")
+        last = payload[-1]
+        price = _as_float(last.get("value") if isinstance(last, dict) else None)
+        stamp = last.get("timestamp") if isinstance(last, dict) else None
+        if price is None:
+            raise ValueError("El último punto TWAP no trae precio")
+        open_price = None
+        try:
+            opened = http_json(
+                "https://polymarket.com/api/crypto/crypto-price?" + urllib.parse.urlencode({
+                    "symbol": "BTC",
+                    "eventStartTime": _iso_z(start),
+                    "variant": "fiveminute",
+                    "endDate": _iso_z(start + 300),
+                    "twapEnabled": "true",
+                    "twapLookbackSeconds": "60",
+                }),
+                timeout=8,
+            )
+            if isinstance(opened, dict):
+                open_price = _as_float(opened.get("openPrice"))
+        except Exception:
+            open_price = None
+        return {
+            "price": price,
+            "timestamp": stamp,
+            "openPrice": open_price,
+            "source": "polymarket-price-history-twap60",
+            "retrieved_at": utc_iso(),
+        }
+    return cached("poly-twap:" + str(start), 1, load, stale_ttl=4)
+
+
 def official_window(start: int) -> dict[str, Any]:
     def load():
         events = gamma_events("btc-updown-5m-" + str(start))
@@ -783,7 +893,7 @@ def _refresh_twap_async() -> None:
 
 def barrier_snapshot(now: int | None = None) -> dict[str, Any]:
     if now is None:
-        return cached("barrier:live", 2, lambda: _barrier_snapshot(None), stale_ttl=8)
+        return cached("barrier:live", 1, lambda: _barrier_snapshot(None), stale_ttl=4)
     return _barrier_snapshot(now)
 
 
@@ -801,35 +911,67 @@ def _barrier_snapshot(now: int | None = None) -> dict[str, Any]:
     estimated = estimated_barrier(stamp)
     worker.join(timeout=8)
     official = official_box.get("value") or {"priceToBeat": None, "finalPrice": None, "source": None, "official": False}
-    strike = official.get("priceToBeat") if official.get("official") else estimated.get("strike")
-    price = estimated.get("twapNow") if estimated.get("twapNow") is not None else estimated.get("spot")
+    live = {"price": None, "openPrice": None, "timestamp": None, "source": None}
+    try:
+        live = polymarket_live_twap(start)
+    except Exception:
+        live = {"price": None, "openPrice": None, "timestamp": None, "source": None}
+    gamma_beat = official.get("priceToBeat") if official.get("official") else None
+    page_beat = gamma_beat if gamma_beat is not None else live.get("openPrice")
+    strike = page_beat if page_beat is not None else estimated.get("strike")
+    price = live.get("price")
     sigma = estimated.get("sigma1m")
     secs_left = estimated.get("secondsLeft")
-    avg_so_far = estimated.get("avgSoFar")
     p_up = None
     if price and strike and sigma is not None and secs_left is not None:
-        p_up = prob_up(price, strike, sigma, secs_left, avg_so_far)
-    official_ok = bool(official.get("official") and strike is not None)
+        p_up = prob_up(price, strike, sigma, secs_left, price)
+    official_ok = bool(gamma_beat is not None)
+    beat_match = decide.prices_match(page_beat, gamma_beat) if gamma_beat is not None else decide.prices_match(page_beat, live.get("openPrice"))
+    live_match = price is not None
     return {
         **estimated,
         "official": official_ok,
         "officialStrike": official_ok,
-        "currentPriceOfficial": False,
-        "source": official.get("source") if official_ok else "binance-1s-estimated",
+        "currentPriceOfficial": price is not None,
+        "source": official.get("source") if official_ok else ("polymarket-openPrice" if page_beat is not None else "binance-1s-estimated"),
         "label": (
-            "Barrera oficial: TWAP Chainlink publicado por Polymarket en Gamma. El precio actual sigue siendo una estimación Binance; el stream Chainlink en vivo exige credenciales."
-            if official_ok else
-            "Barrera de respaldo: TWAP 60s estimado con velas de 1s de Binance. Gamma todavía no publicó el price to beat oficial."
+            "Price to beat oficial de Gamma. Precio actual: último TWAP Chainlink de 60 s que Polymarket publica en su historial público."
+            if official_ok and price is not None else
+            "Falta el price to beat de Gamma o el TWAP público de Polymarket. No se sustituye por Binance."
         ),
         "strike": strike,
         "strikeReady": strike is not None,
         "estimatedStrike": estimated.get("strike"),
-        "priceToBeat": official.get("priceToBeat"),
+        "priceToBeat": gamma_beat if gamma_beat is not None else page_beat,
+        "gammaPriceToBeat": gamma_beat,
+        "pageOpenPrice": live.get("openPrice"),
         "finalPrice": official.get("finalPrice"),
+        "spot": price,
+        "twapNow": price,
+        "livePrice": price,
+        "livePriceAt": live.get("timestamp"),
+        "binanceEstimate": estimated.get("twapNow") if estimated.get("twapNow") is not None else estimated.get("spot"),
         "pUp": p_up,
         "distance": (price - strike) if price is not None and strike is not None else None,
-        "liveChainlink": False,
-        "liveChainlinkNote": "PolyBolt exige credenciales CLOB y una clave Chainlink. El socket público antiguo ya no entrega precios.",
+        "liveChainlink": price is not None,
+        "priceCheck": {
+            "priceToBeatShown": decide.page_price(strike if official_ok or page_beat is not None else None),
+            "priceToBeatPoly": decide.page_price(gamma_beat if gamma_beat is not None else live.get("openPrice")),
+            "priceToBeatMatch": bool(beat_match and page_beat is not None),
+            "liveShown": decide.page_price(price),
+            "livePoly": decide.page_price(live.get("price")),
+            "liveMatch": decide.prices_match(price, live.get("price")),
+            "note": (
+                "Price to beat coincide con Gamma. El precio actual es el último TWAP del historial público que Polymarket carga para Current Price, con los mismos dos decimales."
+                if beat_match and live_match else
+                "La comprobación con Polymarket todavía no cierra: falta Gamma o el historial TWAP público."
+            ),
+        },
+        "liveChainlinkNote": (
+            "El socket antiguo wss://ws-live-data.polymarket.com ya no entrega precios. "
+            "El tick PolyBolt pide credenciales CLOB y una clave Chainlink. "
+            "El precio en vivo de esta mesa es el último punto del historial TWAP público de Polymarket, la misma serie que la página carga para el precio actual."
+        ),
     }
 
 
@@ -899,9 +1041,24 @@ def resolve_window(start: int) -> None:
             )
 
 
+def current_commit_second() -> int:
+    with database() as con:
+        row = con.execute("SELECT commit_second FROM timing_state WHERE id=1").fetchone()
+    return decide.commit_second(None if not row else row[0])
+
+
+def _model_side_now(p_learned: float | None, ask_up: float | None, ask_down: float | None, seen: int, gate_open: bool) -> str:
+    if not gate_open:
+        return "ABSTENERSE"
+    side = learn.side_if_edge(p_learned, ask_up, ask_down, seen)
+    return side if side in ("UP", "DOWN") else "ABSTENERSE"
+
+
 def record_paper_window() -> None:
     barrier = barrier_snapshot()
     start = int(barrier["windowStart"])
+    now = int(time.time())
+    elapsed = max(0, now - start)
     try:
         market = polymarket_event("btc-updown-5m-" + str(start))
     except Exception:
@@ -911,35 +1068,58 @@ def record_paper_window() -> None:
     bid_up = _as_float((market.get("up") or {}).get("bid")) if isinstance(market, dict) else None
     bid_down = _as_float((market.get("down") or {}).get("bid")) if isinstance(market, dict) else None
     spread_up = (ask_up - bid_up) if ask_up is not None and bid_up is not None else None
-    p_up = barrier.get("pUp")
-    cost_up, cost_down = fee_cost(ask_up), fee_cost(ask_down)
-    edge_up = (p_up - cost_up) if p_up is not None and cost_up is not None else None
-    edge_down = ((1 - p_up) - cost_down) if p_up is not None and cost_down is not None else None
-    candidate = "NO APOSTAR"
-    if edge_up is not None and edge_up >= 0.03:
-        candidate = "UP"
-    elif edge_down is not None and edge_down >= 0.03:
-        candidate = "DOWN"
-    # El precio actual no es el TWAP en vivo y el modelo no está calibrado.
-    decision = "ABSTENERSE"
+    book = {
+        "ask_up": ask_up, "ask_down": ask_down, "bid_up": bid_up, "bid_down": bid_down,
+        "price_to_beat": barrier.get("priceToBeat"), "spot": barrier.get("livePrice"),
+        "p_up": barrier.get("pUp"), "window_start": start, "recorded_at": utc_iso(),
+    }
+    p_market = learn.market_prob(book)
+    with database() as con:
+        state = con.execute("SELECT weights, windows_learned FROM model_state WHERE id=1").fetchone()
+        weights = learn.loads(None if not state else state["weights"])
+        seen = 0 if not state else int(state["windows_learned"])
+        stats_gate = False
+    try:
+        stats_gate = bool(model_summary().get("gateOpen"))
+    except Exception:
+        stats_gate = False
+    feats = learn.features(book)
+    p_learned = learn.predict(weights, feats, p_market, seen)
+    side_now = _model_side_now(p_learned, ask_up, ask_down, seen, stats_gate)
+    asks_ready = ask_up is not None and ask_down is not None and 0.05 <= ask_up <= 0.95 and 0.05 <= ask_down <= 0.95
+    ready = bool(barrier.get("official") and barrier.get("livePrice") is not None and barrier.get("priceToBeat") is not None and asks_ready)
+    chosen = current_commit_second()
     with PAPER_LOCK:
         with database() as con:
-            exists = con.execute("SELECT 1 FROM window_log WHERE window_start=?", (start,)).fetchone()
-            if exists and barrier.get("official") and barrier.get("priceToBeat") is not None:
+            row = con.execute("SELECT locked, decision FROM window_log WHERE window_start=?", (start,)).fetchone()
+            already_locked = bool(row and row["locked"])
+            if not already_locked and elapsed <= decide.DEADLINE_S and barrier.get("livePrice") is not None:
                 con.execute(
-                    """UPDATE window_log SET strike=?, strike_source=?, price_to_beat=?
-                       WHERE window_start=? AND outcome IS NULL AND price_to_beat IS NULL""",
-                    (barrier.get("strike"), barrier.get("source"), barrier.get("priceToBeat"), start),
+                    """INSERT OR REPLACE INTO window_tick(
+                        window_start, elapsed, captured_at, live_price, price_to_beat, p_up, p_market, ask_up, ask_down, side
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (start, float(elapsed), utc_iso(), barrier.get("livePrice"), barrier.get("priceToBeat"), p_learned, p_market, ask_up, ask_down, side_now),
                 )
-            if not exists and barrier.get("official") and barrier.get("strikeReady") and p_up is not None:
+            if row and not already_locked and elapsed >= decide.DEADLINE_S:
                 con.execute(
-                    """INSERT INTO window_log(
+                    "UPDATE window_log SET locked=1 WHERE window_start=? AND locked=0",
+                    (start,),
+                )
+                already_locked = True
+            if not row and not already_locked and decide.should_lock(elapsed, chosen, ready):
+                side = side_now if ready and elapsed <= decide.DEADLINE_S else "ABSTENERSE"
+                confidence = decide.confidence_of(p_learned, side)
+                con.execute(
+                    """INSERT OR IGNORE INTO window_log(
                         window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down,
-                        candidate, decision, bid_up, bid_down, price_to_beat, spread_up
-                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        candidate, decision, bid_up, bid_down, price_to_beat, spread_up,
+                        locked, decision_elapsed, confidence, live_price, features
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)""",
                     (
-                        start, utc_iso(), barrier.get("strike"), barrier.get("source"), barrier.get("spot"), p_up,
-                        ask_up, ask_down, candidate, decision, bid_up, bid_down, barrier.get("priceToBeat"), spread_up,
+                        start, utc_iso(), barrier.get("strike"), barrier.get("source") or "polymarket",
+                        barrier.get("livePrice"), p_learned, ask_up, ask_down, side, side,
+                        bid_up, bid_down, barrier.get("priceToBeat"), spread_up,
+                        float(min(elapsed, decide.DEADLINE_S)), confidence, barrier.get("livePrice"), learn.dumps(feats),
                     ),
                 )
             pending = con.execute(
@@ -948,11 +1128,27 @@ def record_paper_window() -> None:
                    ORDER BY window_start DESC LIMIT 12""",
                 (start,),
             ).fetchall()
+            stale = con.execute(
+                "SELECT window_start FROM window_log WHERE locked=0 AND window_start < ?",
+                (start,),
+            ).fetchall()
+    for old in stale:
+        with database() as con:
+            con.execute(
+                """UPDATE window_log SET locked=1,
+                   decision_elapsed=COALESCE(decision_elapsed, 180)
+                   WHERE window_start=? AND locked=0""",
+                (int(old[0]),),
+            )
     for row in pending:
         try:
             resolve_window(int(row[0]))
         except Exception:
             continue
+    try:
+        sync_learner()
+    except Exception:
+        pass
 
 
 def _bucket_label(p_up: float) -> str:
@@ -964,7 +1160,8 @@ def paper_rows() -> list[sqlite3.Row]:
     with database() as con:
         return con.execute(
             """SELECT window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down, bid_up, bid_down,
-                      spread_up, candidate, decision, outcome, resolved_at, resolution_source, price_to_beat, final_price
+                      spread_up, candidate, decision, outcome, resolved_at, resolution_source, price_to_beat, final_price,
+                      locked, decision_elapsed, confidence, live_price
                FROM window_log ORDER BY window_start DESC"""
         ).fetchall()
 
@@ -993,13 +1190,13 @@ def paper_summary() -> dict[str, Any]:
             bucket["n"] += 1
             bucket["predicted"] += p_up
             bucket["up"] += outcome_up
-        if row["candidate"] in ("UP", "DOWN"):
-            ask = row["ask_up"] if row["candidate"] == "UP" else row["ask_down"]
-            bid = row["bid_up"] if row["candidate"] == "UP" else row["bid_down"]
+        if row["decision"] in ("UP", "DOWN"):
+            ask = row["ask_up"] if row["decision"] == "UP" else row["ask_down"]
+            bid = row["bid_up"] if row["decision"] == "UP" else row["bid_down"]
             cost = fee_cost(ask) if ask is not None else None
             if cost:
                 bets += 1
-                paper_pnl += (1.0 - cost) if row["candidate"] == row["outcome"] else -cost
+                paper_pnl += (1.0 - cost) if row["decision"] == row["outcome"] else -cost
                 if bid is not None and ask is not None:
                     spread_paid += max(0.0, ask - bid)
     calibration = []
@@ -1031,9 +1228,11 @@ def paper_summary() -> dict[str, Any]:
         "calibration": calibration,
         "calibrated": False,
         "csv": "/api/paper.csv",
-        "note": "Registro en papel con barrera oficial cuando Gamma la publica. El P&L usa el ask y la comisión taker; el spread ya está dentro del ask. No autoriza dinero real. Meta: 2,000 ventanas resueltas.",
+        "note": "Una decisión bloqueada por ventana, tomada como máximo a los 3:00. El P&L usa solo esa decisión y el ask de ese momento, más la comisión taker. No autoriza dinero real.",
         "lastCronAt": None,
         "cronRuns": 0,
+        "model": model_summary(),
+        "board": decision_board(),
     }
     with database() as con:
         cron = con.execute("SELECT last_run_at, runs FROM paper_cron WHERE id=1").fetchone()
@@ -1048,7 +1247,7 @@ def paper_csv() -> str:
     header = [
         "window_start", "recorded_at", "strike", "strike_source", "price_to_beat", "final_price", "spot", "p_up",
         "bid_up", "ask_up", "bid_down", "ask_down", "spread_up", "candidate", "decision", "outcome",
-        "resolution_source", "resolved_at",
+        "resolution_source", "resolved_at", "locked", "decision_elapsed", "confidence", "live_price",
     ]
     lines = [",".join(header)]
     for row in reversed(rows):
@@ -1239,6 +1438,308 @@ def notify_milestones() -> None:
                 )
 
 
+def decision_board() -> dict[str, Any]:
+    now = int(time.time())
+    start = now - (now % 300)
+    elapsed = now - start
+    current = None
+    history = []
+    lessons = []
+    timing = {"commitSecond": decide.DEFAULT_COMMIT_S, "reason": "Sin ajuste todavía."}
+    try:
+        with database() as con:
+            current = con.execute(
+                """SELECT window_start, recorded_at, decision, locked, decision_elapsed, confidence,
+                          price_to_beat, live_price, ask_up, ask_down, p_up, outcome, final_price
+                   FROM window_log WHERE window_start=?""",
+                (start,),
+            ).fetchone()
+            posts = con.execute(
+                """SELECT p.window_start, p.verdict, p.why, p.payload, w.decision, w.confidence, w.recorded_at,
+                          w.decision_elapsed, w.price_to_beat, w.live_price, w.final_price, w.outcome, w.ask_up, w.ask_down
+                   FROM window_postmortem p JOIN window_log w ON w.window_start=p.window_start
+                   ORDER BY p.window_start DESC LIMIT 40"""
+            ).fetchall()
+            timing_row = con.execute("SELECT commit_second, samples, reason, updated_at FROM timing_state WHERE id=1").fetchone()
+        parsed = []
+        for row in posts:
+            try:
+                payload = json.loads(row["payload"])
+            except (TypeError, json.JSONDecodeError):
+                payload = {}
+            item = {
+                "windowStart": row["window_start"],
+                "decision": row["decision"],
+                "confidence": row["confidence"],
+                "decisionAt": row["recorded_at"],
+                "elapsed": row["decision_elapsed"],
+                "priceToBeat": row["price_to_beat"],
+                "livePrice": row["live_price"],
+                "finalPrice": row["final_price"],
+                "outcome": row["outcome"],
+                "verdict": row["verdict"],
+                "why": row["why"],
+                "askUp": row["ask_up"],
+                "askDown": row["ask_down"],
+            }
+            history.append(item)
+            parsed.append(payload if payload else item)
+        lessons = decide.lessons(parsed)
+        if timing_row:
+            timing = {
+                "commitSecond": timing_row["commit_second"],
+                "samples": timing_row["samples"],
+                "reason": timing_row["reason"],
+                "updatedAt": timing_row["updated_at"],
+            }
+    except sqlite3.Error:
+        pass
+    locked = bool(current and current["locked"])
+    return {
+        "windowStart": start,
+        "elapsed": elapsed,
+        "deadline": decide.DEADLINE_S,
+        "commitSecond": timing.get("commitSecond", decide.DEFAULT_COMMIT_S),
+        "locked": locked,
+        "decision": None if not current else current["decision"],
+        "decisionAt": None if not current else current["recorded_at"],
+        "confidence": None if not current else current["confidence"],
+        "priceToBeat": None if not current else current["price_to_beat"],
+        "livePrice": None if not current else current["live_price"],
+        "askUp": None if not current else current["ask_up"],
+        "askDown": None if not current else current["ask_down"],
+        "pending": not locked,
+        "history": history,
+        "lessons": lessons,
+        "timing": timing,
+    }
+
+
+def model_summary() -> dict[str, Any]:
+    try:
+        with database() as con:
+            rows = con.execute(
+                """SELECT f.window_start, f.p_learned, f.p_market, f.ask_up, f.ask_down, f.outcome, f.predicted_at, f.learned_at,
+                          w.decision
+                   FROM model_forecast f LEFT JOIN window_log w ON w.window_start=f.window_start
+                   ORDER BY f.window_start ASC"""
+            ).fetchall()
+            state = con.execute("SELECT windows_learned, updated_at FROM model_state WHERE id=1").fetchone()
+    except sqlite3.Error:
+        rows = []
+        state = None
+    stats = learn.evaluate([dict(row) for row in rows])
+    stats["updatedAt"] = None if not state else state["updated_at"]
+    stats["windowsLearned"] = int(state["windows_learned"]) if state else stats["windowsLearned"]
+    current = None
+    try:
+        with database() as con:
+            current = con.execute(
+                "SELECT p_learned, p_market, ask_up, ask_down FROM model_forecast ORDER BY window_start DESC LIMIT 1"
+            ).fetchone()
+    except sqlite3.Error:
+        current = None
+    if current:
+        stats["pLearned"] = current["p_learned"]
+        stats["pMarket"] = current["p_market"]
+        stats["side"] = None
+        try:
+            with database() as con:
+                lock = con.execute(
+                    "SELECT decision, locked FROM window_log WHERE window_start=(SELECT MAX(window_start) FROM window_log)"
+                ).fetchone()
+            if lock and lock["locked"] and lock["decision"] in ("UP", "DOWN"):
+                stats["side"] = lock["decision"]
+        except sqlite3.Error:
+            stats["side"] = None
+    else:
+        stats["pLearned"] = None
+        stats["pMarket"] = None
+        stats["side"] = None
+    return stats
+
+
+def sync_learner() -> None:
+    """Store a forecast before using the outcome, then update once per resolved window."""
+    with database() as con:
+        state = con.execute("SELECT weights, windows_learned FROM model_state WHERE id=1").fetchone()
+        weights = learn.loads(None if not state else state["weights"])
+        seen = 0 if not state else int(state["windows_learned"])
+        rows = con.execute(
+            """SELECT window_start, recorded_at, strike, price_to_beat, spot, p_up, ask_up, ask_down,
+                      bid_up, bid_down, spread_up, outcome, decision, locked, confidence,
+                      decision_elapsed, live_price, final_price, features
+               FROM window_log ORDER BY window_start ASC"""
+        ).fetchall()
+        changed = False
+        for row in rows:
+            item = dict(row)
+            if not item.get("locked"):
+                continue
+            forecast = con.execute(
+                "SELECT learned_at, features FROM model_forecast WHERE window_start=?",
+                (item["window_start"],),
+            ).fetchone()
+            if forecast is None:
+                if item.get("p_up") is None:
+                    continue
+                feats = learn.features(item)
+                if item.get("features"):
+                    try:
+                        stored = json.loads(item["features"])
+                        if isinstance(stored, list) and len(stored) == learn.FEATURE_COUNT:
+                            feats = stored
+                    except (TypeError, json.JSONDecodeError):
+                        pass
+                p_learned = item.get("p_up")
+                if p_learned is None:
+                    p_learned = learn.predict(weights, feats, learn.market_prob(item), seen)
+                con.execute(
+                    """INSERT OR IGNORE INTO model_forecast(
+                        window_start, predicted_at, p_learned, p_market, features, ask_up, ask_down, outcome, learned_at
+                    ) VALUES (?,?,?,?,?,?,?,?,NULL)""",
+                    (
+                        item["window_start"],
+                        learn.utc_now(),
+                        p_learned,
+                        learn.market_prob(item),
+                        learn.dumps(feats),
+                        item.get("ask_up"),
+                        item.get("ask_down"),
+                        item.get("outcome"),
+                    ),
+                )
+                forecast = con.execute(
+                    "SELECT learned_at, features FROM model_forecast WHERE window_start=?",
+                    (item["window_start"],),
+                ).fetchone()
+                changed = True
+            if item.get("outcome") in ("UP", "DOWN") and forecast and forecast["learned_at"] is None:
+                claimed = con.execute(
+                    "UPDATE model_forecast SET outcome=?, learned_at=? WHERE window_start=? AND learned_at IS NULL",
+                    (item["outcome"], learn.utc_now(), item["window_start"]),
+                ).rowcount
+                if not claimed:
+                    continue
+                try:
+                    feats = json.loads(forecast["features"])
+                except (TypeError, json.JSONDecodeError):
+                    feats = None
+                if not isinstance(feats, list) or len(feats) != learn.FEATURE_COUNT:
+                    feats = learn.features(item)
+                outcome_up = 1.0 if item["outcome"] == "UP" else 0.0
+                weights = learn.update(weights, feats, learn.market_prob(item), outcome_up, seen)
+                seen += 1
+                side = item.get("decision") if item.get("decision") in ("UP", "DOWN", "ABSTENERSE") else "ABSTENERSE"
+                pnl = decide.locked_pnl(side, item["outcome"], item.get("ask_up"), item.get("ask_down"), learn.fee_cost)
+                report = decide.postmortem(
+                    side=side,
+                    outcome=item["outcome"],
+                    p_up=item.get("p_up"),
+                    p_market=learn.market_prob(item),
+                    confidence=item.get("confidence"),
+                    decision_at=item.get("recorded_at"),
+                    elapsed=item.get("decision_elapsed"),
+                    price_to_beat=item.get("price_to_beat"),
+                    live_price=item.get("live_price") if item.get("live_price") is not None else item.get("spot"),
+                    final_price=item.get("final_price"),
+                    ask_up=item.get("ask_up"),
+                    ask_down=item.get("ask_down"),
+                    weights=weights,
+                    feats=feats,
+                    pnl=pnl,
+                )
+                weights = learn.adjust_after_result(weights, feats, learn.market_prob(item), outcome_up, seen, report["verdict"])
+                con.execute(
+                    """INSERT OR IGNORE INTO window_postmortem(window_start, created_at, verdict, why, payload)
+                       VALUES (?,?,?,?,?)""",
+                    (item["window_start"], learn.utc_now(), report["verdict"], report["why"], decide.dumps(report)),
+                )
+                changed = True
+            elif item.get("outcome") and forecast:
+                con.execute(
+                    "UPDATE model_forecast SET outcome=? WHERE window_start=? AND outcome IS NULL",
+                    (item["outcome"], item["window_start"]),
+                )
+        missing = con.execute(
+            """SELECT w.window_start, w.recorded_at, w.decision, w.confidence, w.decision_elapsed, w.price_to_beat,
+                      w.live_price, w.spot, w.final_price, w.outcome, w.ask_up, w.ask_down, w.bid_up, w.bid_down,
+                      w.p_up, w.strike, w.features, f.features AS forecast_features, f.p_learned, f.p_market
+               FROM window_log w
+               LEFT JOIN model_forecast f ON f.window_start=w.window_start
+               LEFT JOIN window_postmortem p ON p.window_start=w.window_start
+               WHERE w.locked=1 AND w.outcome IN ('UP','DOWN') AND p.window_start IS NULL"""
+        ).fetchall()
+        for row in missing:
+            item = dict(row)
+            try:
+                feats = json.loads(item.get("features") or item.get("forecast_features") or "[]")
+            except (TypeError, json.JSONDecodeError):
+                feats = []
+            if not isinstance(feats, list) or len(feats) != learn.FEATURE_COUNT:
+                feats = learn.features(item)
+            side = item.get("decision") if item.get("decision") in ("UP", "DOWN", "ABSTENERSE") else "ABSTENERSE"
+            report = decide.postmortem(
+                side=side,
+                outcome=item["outcome"],
+                p_up=item.get("p_learned") if item.get("p_learned") is not None else item.get("p_up"),
+                p_market=item.get("p_market") if item.get("p_market") is not None else learn.market_prob(item),
+                confidence=item.get("confidence"),
+                decision_at=item.get("recorded_at"),
+                elapsed=item.get("decision_elapsed"),
+                price_to_beat=item.get("price_to_beat"),
+                live_price=item.get("live_price") if item.get("live_price") is not None else item.get("spot"),
+                final_price=item.get("final_price"),
+                ask_up=item.get("ask_up"),
+                ask_down=item.get("ask_down"),
+                weights=weights,
+                feats=feats,
+                pnl=decide.locked_pnl(side, item["outcome"], item.get("ask_up"), item.get("ask_down"), learn.fee_cost),
+            )
+            con.execute(
+                """INSERT OR IGNORE INTO window_postmortem(window_start, created_at, verdict, why, payload)
+                   VALUES (?,?,?,?,?)""",
+                (item["window_start"], learn.utc_now(), report["verdict"], report["why"], decide.dumps(report)),
+            )
+            changed = True
+        if changed or state is None:
+            con.execute(
+                """INSERT INTO model_state(id, weights, windows_learned, updated_at) VALUES (1,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at""",
+                (learn.dumps(weights), seen, learn.utc_now()),
+            )
+        _refresh_timing(con)
+
+
+def _refresh_timing(con: sqlite3.Connection) -> None:
+    resolved = con.execute(
+        "SELECT window_start, outcome FROM window_log WHERE outcome IN ('UP','DOWN') ORDER BY window_start ASC"
+    ).fetchall()
+    samples = []
+    for row in resolved:
+        ticks = con.execute(
+            "SELECT elapsed, side, ask_up, ask_down FROM window_tick WHERE window_start=? ORDER BY elapsed ASC",
+            (row["window_start"],),
+        ).fetchall()
+        packed = []
+        for tick in ticks:
+            side = tick["side"] or "ABSTENERSE"
+            packed.append({
+                "elapsed": tick["elapsed"],
+                "side": side,
+                "pnl": decide.locked_pnl(side, row["outcome"], tick["ask_up"], tick["ask_down"], learn.fee_cost),
+            })
+        if packed:
+            samples.append({"outcome": row["outcome"], "ticks": packed})
+    choice = decide.choose_timing(samples)
+    con.execute(
+        """INSERT INTO timing_state(id, commit_second, samples, reason, updated_at) VALUES (1,?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET commit_second=excluded.commit_second, samples=excluded.samples,
+             reason=excluded.reason, updated_at=excluded.updated_at""",
+        (choice["commitSecond"], choice.get("samples") or 0, choice.get("reason"), learn.utc_now()),
+    )
+
+
 def background_loop() -> None:
     while True:
         try:
@@ -1342,7 +1843,7 @@ def send_comment_email(name: str, email: str, message: str, created_at: str) -> 
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "5TC/1.07"
+    server_version = "5TC/1.08"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)

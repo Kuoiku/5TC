@@ -1,64 +1,134 @@
-# 5TC v1.07 — Mesa de lectura BTC a 5 minutos
+# 5TC v1.08 — Mesa de lectura BTC a 5 minutos
 
-5TC muestra en una pantalla el mercado BTC Up/Down de cinco minutos de Polymarket. No envía órdenes, no pide wallet y no presenta el score como probabilidad. La decisión visible permanece en **ABSTENERSE**.
+5TC muestra en una pantalla el mercado BTC Up/Down de cinco minutos de Polymarket. No envía órdenes, no pide wallet y no presenta el score como probabilidad. La decisión visible permanece en **ABSTENERSE** hasta que haya una muestra grande y una ventaja medida.
+
+Cualquiera puede clonar este repositorio y usarlo en su propio ordenador. No hace falta Grok Bot, ni una cuenta, ni esta máquina. El modelo empieza vacío y aprende solo con las ventanas que recoja ese ordenador. No se incluye una base ni un modelo ya entrenado.
 
 ## Qué usa como precio
 
 El contrato se resuelve con el TWAP Chainlink BTC/USD de 60 segundos.
 
-- **Barrera oficial:** `eventMetadata.priceToBeat` de Gamma. Si la ventana actual todavía no lo trae, se usa el `finalPrice` de la ventana anterior, que en las ventanas comprobadas coincide. Gamma cachea hasta 5 minutos; el servidor pide la URL con un parámetro variable.
-- **Precio actual:** estimación con Binance. No es el TWAP Chainlink en vivo.
-- **Respaldo de barrera:** TWAP de 60 s estimado con velas Binance de 1 s, solo si Gamma todavía no publicó el price to beat. La pantalla lo marca como estimado.
+- **Price to beat:** `eventMetadata.priceToBeat` de Gamma. En la ventana comprobada, la página de Polymarket mostró el mismo número redondeado a dos decimales. Si Gamma todavía no lo publicó, se usa `openPrice` de `polymarket.com/api/crypto/crypto-price` con `twapEnabled=true` y `twapLookbackSeconds=60`, que en esa misma ventana coincidió después con Gamma.
+- **Precio actual:** último punto de `polymarket.com/api/crypto/price-history` con TWAP Chainlink de 60 s. Es la serie pública que la página carga para Current Price. En una comprobación simultánea, la página mostró `$49,229.51` y ese mismo punto del historial era `49229.51269240982`. El price to beat de esa ventana fue `$49,213.66` en la página y en Gamma.
+- **Comprobación visible:** la mesa enseña los dos números y dice si coinciden con esos valores de Polymarket, con el mismo redondeo de dos decimales.
 
-El socket antiguo `wss://ws-live-data.polymarket.com` ya no entrega precios. PolyBolt (`price.crypto` / `price.crypto.twap`) exige credenciales CLOB y una clave Chainlink. Esas claves no están en este paquete. El endpoint no documentado `polymarket.com/api/crypto/crypto-price` devolvió otra serie, distinta del `priceToBeat` de Gamma, y no se usa como barrera.
+El socket antiguo `wss://ws-live-data.polymarket.com`, tema `crypto_prices_chainlink` y símbolo `btc/usd`, responde que los precios pasaron a PolyBolt. La página abre `wss://ws-live-v2.polymarket.com/ws` y pide un reto; el tick en vivo de PolyBolt exige credenciales CLOB y, para Chainlink, una clave Chainlink. Esas claves no están en este paquete. Sin ellas, el precio en vivo de la mesa es el historial TWAP público, no Binance. Binance sigue solo en el gráfico y en los indicadores técnicos.
 
-## Cómo ejecutarlo en local
+## Decisión bloqueada
 
-Python 3.10+ y biblioteca estándar. No hace falta `pip`.
+Cada ventana tiene una sola decisión: UP, DOWN o ABSTENERSE. El modelo puede esperar hasta 3 minutos desde la apertura. Al principio espera 90 segundos; después puede mover ese momento según el P&L de ventanas ya resueltas, siempre entre 0 y 180 segundos. Antes de los 3:00 también espera price to beat, precio actual y asks utilizables. A los 3:00 se bloquea sí o sí. La hora, el price to beat, el precio en vivo, los asks y la confianza quedan guardados y no cambian. El P&L usa solo esa decisión y ese ask.
 
-1. Copia `.env.example` a `.env`.
-2. En `.env`, pon `ADMIN_PASSWORD` con una contraseña propia y `ADMIN_SESSION_SECRET` con un secreto aleatorio de 32 o más caracteres.
-3. Arranca el servidor:
+## Post-mortem
+
+Cuando la ventana se resuelve, el programa compara la decisión con el resultado, guarda las señales del momento y escribe por qué acertó o falló. En una pérdida penaliza el patrón que empujó al lado equivocado. En un acierto refuerza las señales que sí apuntaban al resultado, salvo que el acierto venga del mercado y el residuo apuntara al otro lado: eso se marca como suerte. El historial y las lecciones se ven en la mesa. No hace falta un modelo externo.
+
+## Instalar y ejecutar en tu PC
+
+Hace falta Python 3.10 o superior. La mesa local no necesita Node ni `pip`.
+
+### Windows (Lenovo u otro PC)
+
+1. Instala Python desde [python.org](https://www.python.org/downloads/). En el instalador marca **Add python.exe to PATH**.
+2. Descomprime el ZIP o clona el repositorio.
+3. Abre PowerShell en esa carpeta.
+4. Copia el ejemplo de configuración y edítalo:
+
+```powershell
+copy .env.example .env
+notepad .env
+```
+
+5. En `.env`, pon `ADMIN_PASSWORD` con una contraseña propia y `ADMIN_SESSION_SECRET` con un secreto aleatorio de 32 o más caracteres. Guarda el archivo.
+6. Arranca la mesa:
+
+```powershell
+py -3 server.py
+```
+
+7. Abre `http://127.0.0.1:8000`.
+8. Para seguir grabando ventanas aunque cierres el navegador, deja esta otra ventana de PowerShell abierta:
+
+```powershell
+py -3 collect.py
+```
+
+Si `py` no existe, usa `python` en lugar de `py -3`.
+
+### Linux
 
 ```bash
 cp .env.example .env
+# edita .env: ADMIN_PASSWORD y ADMIN_SESSION_SECRET
 python3 server.py
 ```
 
-4. Abre `http://127.0.0.1:8000`.
+En otra terminal, el colector de 24 horas:
 
-`server.py` lee `.env` junto al propio archivo al arrancar. Una variable que ya exista en el entorno no se pisa. El paquete no incluye `.env`.
+```bash
+python3 collect.py
+```
 
-El registro en papel queda en `data/5tc.sqlite3`. El proceso local lo graba y lo resuelve solo, cada pocos segundos. Exportación: `http://127.0.0.1:8000/api/paper.csv`.
+`server.py` y `collect.py` leen `.env` junto a los archivos. Una variable que ya exista en el entorno no se pisa. El paquete no incluye `.env`.
+
+## Dónde quedan los datos
+
+- Base: `data/5tc.sqlite3`
+- CSV del colector: `data/5tc-paper.csv`
+- Exportación desde la mesa: `http://127.0.0.1:8000/api/paper.csv`
+
+`python3 collect.py` es el comando único para grabar y resolver cada ventana sin navegador. Cada línea nueva dice cuántas van grabadas, resueltas y aprendidas. Si `server.py` también está abierto, los dos pueden usar la misma base. El colector basta si solo quieres acumular datos y alimentar el modelo.
+
+Si el proceso no está en marcha, esa ventana no se reconstruye después: faltan el ask y el spot del momento de la decisión.
+
+## Modelo y recomendación
+
+En las primeras ventanas guardadas se compararon, siempre walk-forward, el precio del mercado, el score físico, mezclas y varias regresiones en línea. El mercado tuvo el mejor Brier. Por eso el pronóstico arranca en el precio del mercado y solo puede añadir un residuo pequeño, aprendido con ventanas anteriores. La predicción de una ventana se guarda antes de conocer su resultado.
+
+La página recomienda UP o DOWN solo si se cumplen todas estas condiciones:
+
+- unas 3000 ventanas aprendidas;
+- al menos 40 recomendaciones ya resueltas;
+- el intervalo del acierto en esas recomendaciones supera el coste medio tras comisión;
+- el intervalo del P&L medio tras comisión queda por encima de cero;
+- el Brier del modelo no es peor que el del mercado.
+
+El margen exigido baja de 10 puntos a 4 puntos conforme la muestra crece hacia 3000. Con pocas ventanas, un 80% de acierto no abre la recomendación. El panel muestra el tamaño de muestra, el acierto en las ventanas recomendadas, la cobertura, el P&L tras comisión frente al mercado y los intervalos. Aunque el umbral se cumpla, la app no envía órdenes.
 
 `GET /api/paper/stats` es de solo lectura. Pide la cabecera `X-Paper-Stats-Token` con el valor de `PAPER_STATS_TOKEN`. Sin ese valor responde 503; con un token distinto, 401.
 
-La publicación en Grok Build no ejecuta `server.py`. Usa el backend Next de este mismo repositorio (`npm install` y `npm run build`). Ese backend sirve las mismas rutas `/api` y guarda papel, comentarios y visitas en Postgres. Al arrancar, el proceso registra y resuelve el papel cada minuto, sin navegador. `/api/cron/paper` hace el mismo trabajo si el alojamiento dispara esa ruta, y exige `Authorization: Bearer` con `CRON_SECRET`. El panel publicado se abre con la sesión de Grok Bot. En local, ese visor es simulado y no es una sesión real.
+## Publicación
 
-En la app publicada, `PAPER_STATS_TOKEN` se genera como secreto. La cabecera es `X-Paper-Stats-Token`. La app sigue privada.
+La publicación en Grok Build no ejecuta `server.py`. Usa el backend Next (`npm install` y `npm run build`). Ese backend guarda papel, comentarios, visitas y el modelo en Postgres. Al arrancar, registra y resuelve el papel cada 3 segundos, sin navegador. La app publicada es privada: un cron externo no atraviesa el acceso de Grok Bot. `/api/cron/paper` exige `Authorization: Bearer` con `CRON_SECRET` y solo sirve si el alojamiento puede llamarlo. Si el proceso Next se duerme, la recogida se detiene hasta la siguiente petición.
 
-Cuando el registro resuelto llega a 500, 1.000 o 2.000, el servidor hace POST solo si `MILESTONE_WEBHOOK_URL` es una URL https puesta por el dueño. El aviso lleva `Authorization: Bearer` y el secreto `MILESTONE_WEBHOOK_SECRET`. Si falta la URL o el secreto, no se envía nada. Cada hito se envía una sola vez. Si el envío falla, se reintenta con espera creciente.
+Cuando el registro resuelto llega a 500, 1.000 o 2.000, el servidor hace POST solo si `MILESTONE_WEBHOOK_URL` es una URL https puesta por el dueño. El aviso lleva `Authorization: Bearer` y el secreto `MILESTONE_WEBHOOK_SECRET`. Si falta la URL o el secreto, no se envía nada.
 
 ## Qué muestra
 
-- Spot Binance por WebSocket, con REST FALLBACK si el stream no abre. Hosts: `stream.binance.com` y `data-stream.binance.vision`.
-- Libro Polymarket por `wss://ws-subscriptions-clob.polymarket.com/ws/market`, con REST si el socket cae, y nueva suscripción cada 5 minutos.
-- Barrera, distancia estimada, P(UP) experimental, coste taker `0.05 × p × (1 − p)` y decisión ABSTENERSE.
-- Registro en papel: acierto, Brier, tramos de calibración, P&L al ask tras comisión, y avance hacia 2,000 ventanas.
-- Calendario macro de EE. UU. (XOOMAR, sin clave). Si no responde, no se inventan eventos.
-- Noticias GDELT. Si hay 429 o corte, se muestra el último resultado válido o un vacío. No se inventan titulares.
+- Precio actual TWAP Chainlink publicado por Polymarket, con comprobación visible frente a esa fuente. Binance queda en el gráfico y en los indicadores.
+- Una decisión bloqueada por ventana, historial de post-mortems y lecciones agregadas.
+- Libro Polymarket por WebSocket del CLOB, con REST si el socket cae.
+- Barrera, distancia estimada, P(UP) experimental, coste taker `0.05 × p × (1 − p)` y decisión.
+- Registro en papel y panel del modelo aprendido.
+- Calendario macro de EE. UU. y noticias GDELT. Si una fuente falla, no se inventan datos.
 
 ## Pruebas
 
 ```bash
 node tests/test_indicators.js
 node tests/test_engine.js
+node tests/test_learn.mjs
+node tests/test_decide.mjs
+node tests/test_milestones.mjs
 python3 -m unittest discover -s tests -v
 ```
 
+En Windows: `py -3 -m unittest discover -s tests -v`.
+
 ## Límites
 
-- No hay TWAP Chainlink en vivo sin las claves de PolyBolt.
-- El modelo no está calibrado. Hacen falta al menos 2,000 ventanas resueltas y ventaja tras comisión antes de hablar de una ventaja real.
-- Esta VM puede estar en una región donde Polymarket restringe operar. La página es solo lectura.
+- El tick PolyBolt en vivo pide credenciales CLOB y una clave Chainlink. Sin ellas, el precio actual es el último TWAP público de Polymarket, no el socket autenticado.
+- Una ventaja en papel no es una orden.
+- Con unas pocas decenas de ventanas el modelo no recomienda. El veredicto sólido pide unas 3000.
+- Polymarket puede restringir operar según la región. La página es solo lectura.
 - El correo de comentarios solo sale si hay SMTP real. Sin él, el comentario se guarda.
+- Esta versión no incluye aplicación de escritorio ni de móvil. El colector, el aprendizaje y la mesa web quedan separados para poder añadirlas después.

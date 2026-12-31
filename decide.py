@@ -1,0 +1,288 @@
+"""One locked decision per window, timing, and local post-mortems.
+
+The model may wait up to 180 seconds after the window opens. Once it locks
+UP, DOWN, or ABSTENERSE, that decision and the price recorded with it never
+change. Later windows can learn a better second to commit, using only
+windows that already resolved.
+"""
+from __future__ import annotations
+
+import json
+import math
+from typing import Any
+
+DEADLINE_S = 180
+DEFAULT_COMMIT_S = 90
+BUCKETS = list(range(0, DEADLINE_S + 1, 15))
+MIN_TIMING_WINDOWS = 8
+
+
+def page_price(value: float | None) -> str | None:
+    """Same two-decimal money text Polymarket prints for BTC."""
+    if value is None or not math.isfinite(value):
+        return None
+    return f"${value:,.2f}"
+
+
+def prices_match(left: float | None, right: float | None) -> bool:
+    if left is None or right is None:
+        return False
+    return page_price(left) == page_price(right)
+
+
+def commit_second(raw: Any) -> int:
+    try:
+        second = int(raw)
+    except (TypeError, ValueError):
+        second = DEFAULT_COMMIT_S
+    return max(0, min(DEADLINE_S, second))
+
+
+def should_lock(elapsed: float, chosen: int, ready: bool) -> bool:
+    if elapsed >= DEADLINE_S:
+        return True
+    return bool(ready) and elapsed >= commit_second(chosen)
+
+
+def confidence_of(p_up: float | None, side: str) -> float | None:
+    if p_up is None or not math.isfinite(p_up):
+        return None
+    if side == "UP":
+        return p_up
+    if side == "DOWN":
+        return 1 - p_up
+    return max(p_up, 1 - p_up)
+
+
+def locked_pnl(side: str, outcome: str, ask_up: float | None, ask_down: float | None, fee_cost) -> float | None:
+    if side not in ("UP", "DOWN"):
+        return 0.0
+    ask = ask_up if side == "UP" else ask_down
+    if ask is None or ask < 0.05 or ask > 0.95:
+        return None
+    cost = fee_cost(ask)
+    if cost is None:
+        return None
+    return (1 - cost) if side == outcome else -cost
+
+
+def choose_timing(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pick the commit second with the best fee-adjusted result on resolved windows.
+
+    Each sample is one resolved window's ticks. A tick may only use prices
+    stored at that second. The choice applies to the next window.
+    """
+    scores: dict[int, list[float]] = {bucket: [] for bucket in BUCKETS}
+    for sample in samples:
+        outcome = sample.get("outcome")
+        ticks = sample.get("ticks") or []
+        if outcome not in ("UP", "DOWN") or not ticks:
+            continue
+        for bucket in BUCKETS:
+            tick = _tick_near(ticks, bucket)
+            if not tick:
+                continue
+            side = tick.get("side") or "ABSTENERSE"
+            pnl = tick.get("pnl")
+            if pnl is None:
+                pnl = 0.0 if side == "ABSTENERSE" else None
+            if pnl is None:
+                continue
+            scores[bucket].append(float(pnl))
+    ranked = []
+    for bucket, values in scores.items():
+        if len(values) < MIN_TIMING_WINDOWS:
+            continue
+        ranked.append((sum(values) / len(values), len(values), bucket))
+    if not ranked:
+        return {
+            "commitSecond": DEFAULT_COMMIT_S,
+            "samples": 0,
+            "reason": "Todavía no hay suficientes ventanas con ticks para cambiar el segundo de decisión. Se espera a 90 s, o a 180 s si faltan datos.",
+        }
+    ranked.sort(key=lambda item: (item[0], item[1], -item[2]), reverse=True)
+    best_mean, best_n, best_bucket = ranked[0]
+    return {
+        "commitSecond": best_bucket,
+        "samples": best_n,
+        "meanPnl": best_mean,
+        "reason": f"Con {best_n} ventanas resueltas, el segundo {best_bucket} tuvo el mejor P&L medio tras comisión ({best_mean:.3f}).",
+    }
+
+
+def _tick_near(ticks: list[dict[str, Any]], bucket: int) -> dict[str, Any] | None:
+    best = None
+    best_gap = 8
+    for tick in ticks:
+        try:
+            elapsed = float(tick.get("elapsed"))
+        except (TypeError, ValueError):
+            continue
+        gap = abs(elapsed - bucket)
+        if gap <= best_gap:
+            best = tick
+            best_gap = gap
+    return best
+
+
+FEATURE_NAMES = ("sesgo", "fisica-menos-mercado", "distancia", "tiempo-restante")
+
+
+def contributions(weights: list[float], feats: list[float]) -> list[dict[str, Any]]:
+    rows = []
+    for name, weight, feat in zip(FEATURE_NAMES, weights, feats):
+        rows.append({"name": name, "weight": weight, "feature": feat, "contribution": weight * feat})
+    rows.sort(key=lambda row: abs(row["contribution"]), reverse=True)
+    return rows
+
+
+def postmortem(
+    *,
+    side: str,
+    outcome: str,
+    p_up: float | None,
+    p_market: float | None,
+    confidence: float | None,
+    decision_at: str | None,
+    elapsed: float | None,
+    price_to_beat: float | None,
+    live_price: float | None,
+    final_price: float | None,
+    ask_up: float | None,
+    ask_down: float | None,
+    weights: list[float],
+    feats: list[float],
+    pnl: float | None,
+) -> dict[str, Any]:
+    parts = contributions(weights, feats)
+    predicted_up = None if p_up is None else p_up >= 0.5
+    outcome_up = outcome == "UP"
+    direction_hit = predicted_up is not None and predicted_up == outcome_up
+    acted = side in ("UP", "DOWN")
+    won = acted and side == outcome
+    lost = acted and side != outcome
+    drivers = [row for row in parts if abs(row["contribution"]) >= 0.01][:3]
+    if not drivers:
+        drivers = parts[:2]
+    misleading = []
+    helpful = []
+    for row in parts:
+        pushed_up = row["contribution"] > 0
+        if abs(row["contribution"]) < 0.005:
+            continue
+        if pushed_up == outcome_up:
+            helpful.append(row["name"])
+        else:
+            misleading.append(row["name"])
+    market_side = None if p_market is None else ("UP" if p_market >= 0.5 else "DOWN")
+    luck = bool(won and market_side == outcome and not direction_hit)
+    if lost:
+        why = (
+            "Perdió. Las señales que empujaron al lado equivocado fueron: "
+            + (", ".join(misleading) if misleading else "ninguna con peso claro")
+            + ". Esas señales quedan penalizadas para no repetir el mismo patrón."
+        )
+        verdict = "loss"
+    elif won and luck:
+        why = (
+            "Ganó, pero el residuo del modelo no apuntaba al resultado y el mercado sí. "
+            "Se trata como suerte: no se refuerzan esas señales."
+        )
+        verdict = "luck"
+    elif won:
+        why = (
+            "Ganó. Las señales que sí empujaron al resultado fueron: "
+            + (", ".join(helpful) if helpful else "el ancla del mercado")
+            + ". Esas señales se refuerzan."
+        )
+        verdict = "win"
+    elif side == "ABSTENERSE":
+        why = (
+            "ABSTENERSE. El resultado fue "
+            + outcome
+            + ". No hay P&L de una apuesta. "
+            + (
+                "La dirección del modelo habría acertado."
+                if direction_hit
+                else "La dirección del modelo no habría acertado."
+            )
+        )
+        verdict = "abstain-hit" if direction_hit else "abstain-miss"
+    else:
+        why = "Sin resultado comparable."
+        verdict = "unknown"
+    driver_text = ", ".join(
+        f"{row['name']} {row['contribution']:+.3f}" for row in drivers
+    )
+    return {
+        "side": side,
+        "outcome": outcome,
+        "verdict": verdict,
+        "directionHit": direction_hit,
+        "confidence": confidence,
+        "pUp": p_up,
+        "pMarket": p_market,
+        "decisionAt": decision_at,
+        "elapsed": elapsed,
+        "priceToBeat": price_to_beat,
+        "livePrice": live_price,
+        "finalPrice": final_price,
+        "askUp": ask_up,
+        "askDown": ask_down,
+        "pnl": pnl,
+        "contributions": parts,
+        "misleading": misleading,
+        "helpful": helpful,
+        "luck": luck,
+        "why": why + " Señales en el momento de la decisión: " + driver_text + ".",
+    }
+
+
+def lessons(postmortems: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[str, dict[str, int]] = {}
+
+    def add(label: str, failed: bool) -> None:
+        bucket = groups.setdefault(label, {"n": 0, "fails": 0})
+        bucket["n"] += 1
+        bucket["fails"] += int(failed)
+
+    for row in postmortems:
+        failed = row.get("verdict") in ("loss", "abstain-miss")
+        elapsed = row.get("elapsed")
+        if isinstance(elapsed, (int, float)):
+            if elapsed < 60:
+                add("decidió antes de 60 s", failed)
+            elif elapsed < 120:
+                add("decidió entre 60 y 120 s", failed)
+            else:
+                add("decidió entre 120 y 180 s", failed)
+        beat = row.get("priceToBeat")
+        live = row.get("livePrice")
+        if isinstance(beat, (int, float)) and isinstance(live, (int, float)) and beat:
+            gap = abs(live - beat) / beat
+            add("precio muy cerca de la barrera" if gap < 0.0004 else "precio separado de la barrera", failed)
+        spread = None
+        if row.get("askUp") is not None and row.get("askDown") is not None:
+            spread = abs((row["askUp"] + row["askDown"]) - 1)
+        if spread is not None:
+            add("libro ancho" if spread > 0.04 else "libro estrecho", failed)
+        if row.get("side") == "ABSTENERSE":
+            add("se abstuvo", failed)
+        else:
+            add("recomendó un lado", failed)
+    ranked = []
+    for label, bucket in groups.items():
+        if bucket["n"] < 3:
+            continue
+        ranked.append({
+            "condition": label,
+            "n": bucket["n"],
+            "failRate": bucket["fails"] / bucket["n"],
+            "fails": bucket["fails"],
+        })
+    ranked.sort(key=lambda row: (row["failRate"], row["n"]), reverse=True)
+    return ranked[:8]
+
+
+def dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)

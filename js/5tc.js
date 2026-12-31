@@ -360,20 +360,23 @@
     el.className = 'feed-state ' + mode;
     el.querySelector('b').textContent = mode === 'live' ? 'LIVE STREAM' : mode === 'rest' ? 'REST FALLBACK' : 'OFFLINE';
     $('systemFooter').textContent = mode === 'live' ? 'WEBSOCKET ACTIVO · BINANCE SPOT' : mode === 'rest' ? 'REST ACTIVO · STREAM NO DISPONIBLE' : 'FUENTE DE MERCADO SIN CONEXIÓN';
-    $('priceSource').textContent = mode === 'live' ? 'Binance Spot · WebSocket. No es el precio Chainlink de resolución.' : mode === 'rest' ? 'Binance Spot · último REST. No es Chainlink.' : 'Sin datos actuales · no se muestra una cotización simulada';
+    const polyLive = state.twap && Number.isFinite(Number(state.twap.livePrice));
+    $('priceSource').textContent = polyLive
+      ? 'Polymarket · TWAP Chainlink 60 s. El gráfico de abajo sigue siendo Binance.'
+      : 'Sin TWAP público de Polymarket · no se muestra Binance como si fuera el precio de la página';
     const label = mode === 'live' ? 'LIVE STREAM' : mode === 'rest' ? 'REST FALLBACK' : 'OFFLINE';
     $('sideLiveText').textContent = mode === 'live' ? 'LIVE' : mode === 'rest' ? 'REST' : 'OFF';
     $('sideLive').className = 'side-live ' + mode;
-    $('livePriceLabel').textContent = mode === 'live' ? '● LIVE PRICE' : mode === 'rest' ? '● REST PRICE' : '● OFFLINE';
+    $('livePriceLabel').textContent = (state.twap && Number.isFinite(Number(state.twap.livePrice))) ? '● POLYMARKET' : '● SIN TWAP';
     const clobLive = state.clobState === 'live' && state.clobAt && Date.now() - state.clobAt < 8000;
     $('polyConnection').textContent = !state.polymarket?.found ? '● NO DATA' : clobLive ? '● CLOB LIVE' : (state.polymarket.stale ? '● STALE' : '● REST FALLBACK');
   }
   function renderTicker() {
+    const polyPrice = state.twap && Number(state.twap.livePrice);
+    if (Number.isFinite(polyPrice)) $('btcPrice').textContent = money(polyPrice, 2);
+    else $('btcPrice').textContent = '—';
     const price = state.price;
-    if (Number.isFinite(price)) {
-      $('btcPrice').textContent = money(price, 2);
-      $('chartLast').textContent = money(price, 2);
-    }
+    if (Number.isFinite(price)) $('chartLast').textContent = money(price, 2);
     if (state.ticker) {
       const c = Number(state.ticker.priceChangePercent);
       const node = $('priceChange'); node.textContent = pct(c); node.className = 'change ' + (c > 0 ? 'up' : c < 0 ? 'down' : 'neutral');
@@ -742,7 +745,7 @@
     const twap = state.twap;
     const twapFresh = twap && state.twapAt && Date.now() - state.twapAt < 8000;
     if (twapFresh && twap.strikeReady && valid(twap.strike) && valid(twap.sigma1m)) {
-      const price = valid(twap.twapNow) ? twap.twapNow : (valid(twap.spot) ? twap.spot : state.price);
+      const price = valid(twap.livePrice) ? twap.livePrice : (valid(twap.twapNow) ? twap.twapNow : null);
       const avgSoFar = secondsLeft < 60 && valid(twap.avgSoFar) ? twap.avgSoFar : price;
       return {
         pUp: valid(twap.pUp) ? twap.pUp : FiveTC.probUp({price, strike: twap.strike, sigma1m: twap.sigma1m, secsLeft: secondsLeft, avgSoFar}),
@@ -756,7 +759,7 @@
     const startSec = Math.floor(marketNowMs() / 300000) * 300;
     const rows = state.rows['1m'] || [];
     const startCandle = rows.find(r => Math.floor(r[0] / 300) * 300 === startSec);
-    const strike = startCandle ? Number(startCandle[1]) : null;
+    const strike = null;
     const closes = FiveTC.closedRows(rows, 60, marketNowMs() / 1000).map(r => r[4]);
     const diffs = [];
     for (let i = Math.max(1, closes.length - 60); i < closes.length; i++) diffs.push(closes[i] - closes[i - 1]);
@@ -774,16 +777,27 @@
     const poly = state.polymarket;
     const quoteAgeMs = poly && poly.fetchedAt ? Date.now() - poly.fetchedAt : null;
     const model = marketProbability(secondsLeft);
-    const priceAgeMs = state.priceAt ? Date.now() - state.priceAt : null;
+    const priceAgeMs = state.twapAt ? Date.now() - state.twapAt : null;
+    const learned = state.paper && state.paper.model;
+    const board = state.paper && state.paper.board;
+    const locked = !!(board && board.locked);
+    const learnedReady = !!(locked && (board.decision === 'UP' || board.decision === 'DOWN'));
     const evaluation = FiveTC.tradeEvaluation({
-      pUp: model.pUp, askUp: Number(poly?.up?.ask), askDown: Number(poly?.down?.ask),
-      calibrated: false, quoteAgeMs, distance: model.distance, sigma1m: model.sigma1m,
-      officialStrike: !!model.official, officialPrice: false, geoblocked: !!(state.geoblock && state.geoblock.blocked), priceAgeMs
+      pUp: learnedReady && valid(learned.pLearned) ? learned.pLearned : model.pUp,
+      askUp: poly?.up?.ask == null || poly?.up?.ask === '' ? null : Number(poly.up.ask), askDown: poly?.down?.ask == null || poly?.down?.ask === '' ? null : Number(poly.down.ask),
+      calibrated: learnedReady, quoteAgeMs, distance: model.distance, sigma1m: model.sigma1m,
+      officialStrike: !!model.official, officialPrice: !!(state.twap && valid(state.twap.livePrice)), geoblocked: !!(state.geoblock && state.geoblock.blocked), priceAgeMs
     });
-    $('decisionAction').textContent = evaluation.action;
-    $('decisionAction').className = 'decision-action abstain';
+    const action = !locked ? 'PENDIENTE' : (board.decision === 'UP' || board.decision === 'DOWN' ? board.decision : 'ABSTENERSE');
+    $('decisionAction').textContent = action;
+    $('decisionAction').className = 'decision-action ' + (action === 'UP' ? 'up' : action === 'DOWN' ? 'down' : 'abstain');
+    if ($('decisionLock')) {
+      $('decisionLock').textContent = locked
+        ? 'Bloqueada · ' + (board.decisionAt || '') + ' · confianza ' + (valid(board.confidence) ? (board.confidence * 100).toFixed(1) + '%' : '—') + ' · ask UP ' + centsTick(board.askUp) + ' · ask DOWN ' + centsTick(board.askDown) + ' · price to beat ' + (valid(board.priceToBeat) ? money(board.priceToBeat, 2) : '—') + ' · precio ' + (valid(board.livePrice) ? money(board.livePrice, 2) : '—') + '. No cambia.'
+        : 'Pendiente. El modelo puede esperar hasta ' + ((board && board.commitSecond) || 90) + ' s y debe bloquear antes de 3:00. Van ' + Math.max(0, Math.floor((marketNowMs() / 1000) - Math.floor(marketNowMs() / 300000) * 300)) + ' s.';
+    }
     $('decisionEv').textContent = valid(model.pUp)
-      ? 'P(UP) experimental: ' + (model.pUp * 100).toFixed(1) + '% · P(DOWN): ' + ((1 - model.pUp) * 100).toFixed(1) + '%. Barrera ' + (model.official ? 'oficial Gamma / Chainlink TWAP' : model.source === 'twap-estimado' ? 'TWAP Binance estimado' : 'apertura 1m de respaldo') + '. Precio actual estimado con Binance. No calibrada; no habilita operaciones.'
+      ? 'P(UP) experimental: ' + (model.pUp * 100).toFixed(1) + '% · P(DOWN): ' + ((1 - model.pUp) * 100).toFixed(1) + '%. Barrera ' + (model.official ? 'oficial Gamma / Chainlink TWAP' : 'todavía no oficial') + '. Precio actual: TWAP Chainlink público de Polymarket. ' + (learnedReady ? 'El modelo aprendido superó el umbral en papel; esta pantalla no envía órdenes.' : 'Sin ventaja estadística tras comisión; ABSTENERSE.')
       : 'Probabilidad no disponible: se necesita precio, barrera y volatilidad.';
     const lines = evaluation.blockers.concat([
       'Candidata matemática: ' + evaluation.candidate,
@@ -803,7 +817,15 @@
     $('heroStrikeLabel').textContent = model.official ? 'PRICE TO BEAT · OFICIAL' : 'PRICE TO BEAT · ESTIMADA';
     $('heroStrikeSource').textContent = model.official ? 'Gamma · TWAP Chainlink de resolución' : 'Estimada con Binance · no es la barrera oficial';
     $('heroStrikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : '—';
-    $('distanceLabel').textContent = 'BINANCE EST. − BARRERA';
+    const check = state.twap && state.twap.priceCheck;
+    if ($('priceCheck')) {
+      const ok = !!(check && check.priceToBeatMatch && check.liveMatch);
+      $('priceCheck').className = 'price-check ' + (ok ? 'ok' : 'bad');
+      $('priceCheck').textContent = check
+        ? 'Comprobación Polymarket · price to beat ' + (check.priceToBeatShown || '—') + ' vs ' + (check.priceToBeatPoly || '—') + (check.priceToBeatMatch ? ' · coincide' : ' · no coincide') + ' · precio actual ' + (check.liveShown || '—') + ' vs ' + (check.livePoly || '—') + (check.liveMatch ? ' · coincide' : ' · no coincide')
+        : 'Comprobación Polymarket: esperando price to beat y precio actual.';
+    }
+    $('distanceLabel').textContent = 'TWAP POLY − BARRERA';
     $('strikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : '—';
     $('strikeDistance').textContent = valid(model.distance) ? (model.distance >= 0 ? '+' : '') + money(model.distance, 2) : '—';
     $('probabilityValue').textContent = valid(model.pUp) ? (model.pUp * 100).toFixed(1) + '%' : '—';
@@ -836,6 +858,58 @@
       buckets.textContent = filled.length
         ? 'Calibración: ' + filled.map(b => b.bucket + ' n=' + b.n + ' pred ' + (b.meanPredicted * 100).toFixed(0) + '% obs ' + (b.observedUp * 100).toFixed(0) + '%').join(' · ')
         : 'Calibración: todavía no hay ventanas resueltas en los tramos.';
+    }
+    const model = p.model || {};
+    if ($('modelWindows')) $('modelWindows').textContent = (model.windowsLearned || 0) + ' / ' + (model.targetWindows || 3000);
+    if ($('modelHit')) {
+      $('modelHit').textContent = valid(model.recommendedHitRate)
+        ? (model.recommendedHitRate * 100).toFixed(1) + '% · n=' + (model.recommendedN || 0)
+        : '— · n=0';
+    }
+    if ($('modelCover')) $('modelCover').textContent = valid(model.coverage) ? (model.coverage * 100).toFixed(1) + '%' : '—';
+    if ($('modelPnl')) {
+      const mine = valid(model.pnlAfterFees) ? model.pnlAfterFees.toFixed(3) : '—';
+      const theirs = valid(model.marketPnlAfterFees) ? model.marketPnlAfterFees.toFixed(3) : '—';
+      $('modelPnl').textContent = mine + ' / ' + theirs;
+    }
+    if ($('modelInterval')) {
+      const hitCi = valid(model.recommendedHitLow) && valid(model.recommendedHitHigh)
+        ? 'acierto IC95 ' + (model.recommendedHitLow * 100).toFixed(1) + '–' + (model.recommendedHitHigh * 100).toFixed(1) + '%'
+        : 'acierto IC95 —';
+      const pnlCi = valid(model.pnlLow) && valid(model.pnlHigh)
+        ? 'P&L medio IC95 ' + model.pnlLow.toFixed(3) + '–' + model.pnlHigh.toFixed(3)
+        : 'P&L medio IC95 —';
+      const edge = valid(model.edgeMin) ? 'margen exigido ' + (model.edgeMin * 100).toFixed(1) + ' pp' : '';
+      $('modelInterval').textContent = hitCi + ' · ' + pnlCi + (edge ? ' · ' + edge : '') + ' · n recomendadas ' + (model.recommendedN || 0);
+    }
+    if ($('modelCalibration')) {
+      const filledModel = (model.calibration || []).filter(b => b.n);
+      const gate = model.gateOpen ? 'Umbral cumplido; la página sigue sin enviar órdenes.' : ((model.gateReasons && model.gateReasons[0]) || 'ABSTENERSE hasta muestra suficiente.');
+      $('modelCalibration').textContent = (filledModel.length
+        ? 'Calibración: ' + filledModel.map(b => b.bucket + ' n=' + b.n + ' pred ' + (b.meanPredicted * 100).toFixed(0) + '% obs ' + (b.observedUp * 100).toFixed(0) + '%').join(' · ')
+        : 'Calibración del modelo: todavía no hay ventanas aprendidas.') + ' · ' + gate;
+    }
+    if ($('modelUpdated')) $('modelUpdated').textContent = 'Última actualización: ' + (model.updatedAt || '—') + (valid(model.brier) ? ' · Brier modelo ' + model.brier.toFixed(3) : '') + (valid(model.marketBrier) ? ' · Brier mercado ' + model.marketBrier.toFixed(3) : '');
+    const board = p.board || {};
+    if ($('lessonSummary')) {
+      const lessons = board.lessons || [];
+      const timing = board.timing && board.timing.reason ? board.timing.reason : '';
+      $('lessonSummary').textContent = (lessons.length
+        ? 'Lecciones: ' + lessons.map(item => item.condition + ' · fallo ' + (item.failRate * 100).toFixed(0) + '% · n=' + item.n).join(' · ')
+        : 'Lecciones: todavía no hay suficientes ventanas repetidas.') + (timing ? ' · ' + timing : '');
+    }
+    if ($('historyList')) {
+      const rows = board.history || [];
+      $('historyList').innerHTML = rows.length ? rows.map(item => {
+        const when = item.decisionAt || '';
+        const conf = valid(item.confidence) ? (item.confidence * 100).toFixed(1) + '%' : '—';
+        return '<div class="history-item"><b>' + escapeHTML(item.decision || '—') + '</b> · ' + escapeHTML(item.outcome || '—')
+          + ' · confianza ' + conf + ' · ' + escapeHTML(when)
+          + '<br>Price to beat ' + (valid(item.priceToBeat) ? money(item.priceToBeat, 2) : '—')
+          + ' · precio al decidir ' + (valid(item.livePrice) ? money(item.livePrice, 2) : '—')
+          + ' · final ' + (valid(item.finalPrice) ? money(item.finalPrice, 2) : '—')
+          + '<br>' + escapeHTML(item.why || '') + '</div>';
+      }).join('') : '<div class="paper-line">Historial: esperando ventanas resueltas.</div>';
     }
   }
 
@@ -911,8 +985,8 @@
     setInterval(() => {
       if (state.marketStart && state.clobState === 'live') loadPolymarket(state.marketStart, true);
     }, 20000);
-    setInterval(() => loadTwap().catch(() => {}), 5000);
-    setInterval(() => loadPaper().catch(() => {}), 15000);
+    setInterval(() => loadTwap().catch(() => {}), 1000);
+    setInterval(() => loadPaper().catch(() => {}), 5000);
     setInterval(() => loadMacro().catch(() => {}), 300000);
     setInterval(() => { if (state.clobState !== 'live' && state.polymarket?.found) connectClob(); }, 15000);
     setInterval(syncServerClock, 300000);

@@ -357,7 +357,7 @@
     if (!valid(quoteAgeMs) || quoteAgeMs > 5000) blockers.push('Cotización con más de 5 segundos o sin marca de tiempo.');
     if (valid(priceAgeMs) && priceAgeMs > 5000) blockers.push('El precio de referencia tiene más de 5 segundos.');
     if (!officialStrike) blockers.push('La barrera todavía no es el price to beat oficial de Gamma.');
-    if (officialPrice === false) blockers.push('El precio actual es una estimación Binance, no el TWAP Chainlink en vivo.');
+    if (officialPrice === false) blockers.push('Falta el TWAP Chainlink público de Polymarket.');
     if (valid(distance) && valid(sigma1m) && Math.abs(distance) < Math.max(8, 0.25 * sigma1m)) {
       blockers.push('Distancia pequeña frente a la barrera: no se recomienda apostar.');
       candidate = 'NO APOSTAR';

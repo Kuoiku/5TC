@@ -1,0 +1,35 @@
+ALTER TABLE window_log ADD COLUMN IF NOT EXISTS locked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE window_log ADD COLUMN IF NOT EXISTS decision_elapsed DOUBLE PRECISION;
+ALTER TABLE window_log ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION;
+ALTER TABLE window_log ADD COLUMN IF NOT EXISTS live_price DOUBLE PRECISION;
+ALTER TABLE window_log ADD COLUMN IF NOT EXISTS features TEXT;
+
+CREATE TABLE IF NOT EXISTS window_tick (
+  window_start BIGINT NOT NULL,
+  elapsed DOUBLE PRECISION NOT NULL,
+  captured_at TEXT NOT NULL,
+  live_price DOUBLE PRECISION,
+  price_to_beat DOUBLE PRECISION,
+  p_up DOUBLE PRECISION,
+  p_market DOUBLE PRECISION,
+  ask_up DOUBLE PRECISION,
+  ask_down DOUBLE PRECISION,
+  side TEXT,
+  PRIMARY KEY (window_start, elapsed)
+);
+
+CREATE TABLE IF NOT EXISTS window_postmortem (
+  window_start BIGINT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  why TEXT NOT NULL,
+  payload TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS timing_state (
+  id INTEGER PRIMARY KEY,
+  commit_second INTEGER NOT NULL,
+  samples INTEGER NOT NULL DEFAULT 0,
+  reason TEXT,
+  updated_at TEXT
+);

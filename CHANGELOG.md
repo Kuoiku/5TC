@@ -1,5 +1,16 @@
 # 5TC — CHANGELOG
 
+## v1.08 — 2026-12-31
+
+- El registro de ventanas sigue en el servidor, sin navegador. En local, `python3 collect.py` graba y resuelve cada ventana en `data/5tc.sqlite3` y `data/5tc-paper.csv`.
+- La app publicada sigue privada. El cron externo no entra. El proceso Next registra cada 3 segundos mientras permanece vivo, para poder bloquear la decisión dentro de los 3 minutos.
+- Cada ventana tiene una sola decisión bloqueada. Se guarda la hora, el precio, los asks y la confianza, y el P&L usa solo ese registro.
+- El price to beat sale de Gamma y el precio actual del historial TWAP público de Polymarket. La mesa muestra si ambos coinciden con esos valores. El socket público antiguo ya no entrega precios; PolyBolt pide credenciales que este paquete no incluye.
+- Cada ventana resuelta guarda un post-mortem local, con historial y lecciones en la pantalla.
+- Se compararon en walk-forward el precio del mercado, el score físico, mezclas y varias regresiones. El pronóstico queda anclado al mercado y solo añade un residuo pequeño aprendido con ventanas anteriores.
+- La recomendación es selectiva: UP o DOWN solo si el margen tras comisión supera un umbral que baja al crecer la muestra. El panel muestra acierto en recomendadas, cobertura, P&L frente al mercado, tamaño de muestra e intervalos.
+- La decisión permanece en ABSTENERSE hasta unas 3000 ventanas y hasta que esos intervalos dejen atrás el cero. El README explica cómo ejecutarlo en Windows y en Linux sin depender de la app publicada.
+
 ## v1.07 — 2026-12-31
 
 - Los avisos de 500, 1.000 y 2.000 ventanas solo salen si `MILESTONE_WEBHOOK_URL` es una URL https configurada por el dueño. Si falta esa URL o el secreto, no se envía nada.

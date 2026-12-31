@@ -1,0 +1,76 @@
+import unittest
+
+import decide
+import learn
+
+
+class DecideTests(unittest.TestCase):
+    def test_page_rounding_matches_polymarket_text(self):
+        self.assertEqual(decide.page_price(49173.65749705389), "$49,173.66")
+        self.assertEqual(decide.page_price(49188.303121852405), "$49,188.30")
+        self.assertTrue(decide.prices_match(49176.59060472747, 49176.59060472747))
+        self.assertFalse(decide.prices_match(49176.59, 49180.00))
+
+    def test_lock_waits_for_chosen_second_and_forces_deadline(self):
+        self.assertFalse(decide.should_lock(40, 90, True))
+        self.assertTrue(decide.should_lock(90, 90, True))
+        self.assertFalse(decide.should_lock(90, 90, False))
+        self.assertTrue(decide.should_lock(180, 90, False))
+
+    def test_timing_uses_only_resolved_samples(self):
+        samples = []
+        for index in range(8):
+            samples.append({
+                "outcome": "UP",
+                "ticks": [
+                    {"elapsed": 30, "side": "DOWN", "pnl": -0.5},
+                    {"elapsed": 120, "side": "UP", "pnl": 0.4},
+                ],
+            })
+        chosen = decide.choose_timing(samples)
+        self.assertEqual(chosen["commitSecond"], 120)
+        early = decide.choose_timing(samples[:3])
+        self.assertEqual(early["commitSecond"], decide.DEFAULT_COMMIT_S)
+
+    def test_loss_names_misleading_signal_and_abstain_has_zero_pnl(self):
+        weights = [0.0, 0.2, 0.0, 0.0]
+        feats = [1.0, 1.0, 0.0, 0.5]
+        report = decide.postmortem(
+            side="UP",
+            outcome="DOWN",
+            p_up=0.7,
+            p_market=0.55,
+            confidence=0.7,
+            decision_at="2026-12-31T00:01:30+00:00",
+            elapsed=90,
+            price_to_beat=100,
+            live_price=101,
+            final_price=99,
+            ask_up=0.55,
+            ask_down=0.47,
+            weights=weights,
+            feats=feats,
+            pnl=-0.56,
+        )
+        self.assertEqual(report["verdict"], "loss")
+        self.assertIn("fisica-menos-mercado", report["misleading"])
+        self.assertEqual(decide.locked_pnl("ABSTENERSE", "UP", 0.5, 0.5, learn.fee_cost), 0.0)
+
+    def test_lessons_need_a_few_windows(self):
+        rows = []
+        for _ in range(4):
+            rows.append({
+                "verdict": "abstain-miss",
+                "elapsed": 20,
+                "priceToBeat": 100,
+                "livePrice": 100.01,
+                "askUp": 0.5,
+                "askDown": 0.5,
+                "side": "ABSTENERSE",
+            })
+        found = decide.lessons(rows)
+        self.assertTrue(any(item["condition"] == "decidió antes de 60 s" for item in found))
+
+
+if __name__ == "__main__":
+    unittest.main()
