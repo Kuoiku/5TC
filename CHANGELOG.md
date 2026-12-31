@@ -1,0 +1,102 @@
+# 5TC — CHANGELOG
+
+## v1.07 — 2026-12-31
+
+- Los avisos de 500, 1.000 y 2.000 ventanas solo salen si `MILESTONE_WEBHOOK_URL` es una URL https configurada por el dueño. Si falta esa URL o el secreto, no se envía nada.
+- `/api/cron/paper` exige `Authorization: Bearer` con `CRON_SECRET`.
+
+## v1.06 — 2026-12-31
+
+- La carga en frío deja de abrir el widget de TradingView, las noticias y el calendario a la vez que el precio, la barrera y el libro. El gráfico entra cuando la mesa ya se puede usar.
+- El libro de Polymarket se actualiza por el WebSocket del CLOB. El REST queda de respaldo, y el TWAP se consulta cada 5 s. El histórico periódico pide solo las velas nuevas.
+- Los trades y los mensajes del libro se pintan como máximo una vez por cuadro. La cuenta atrás sigue cambiando cada segundo, sin recalcular la decisión cuatro veces por segundo.
+- `/api/news` responde al momento y consulta GDELT en segundo plano. `/api/twap` reutiliza la barrera unos segundos y pide Gamma en paralelo con la muestra Binance.
+- El servidor local comprime JS, CSS y HTML, y lee `.env` junto a `server.py` sin pisar variables ya definidas. No se incluye un archivo `.env`.
+
+## v1.05 — 2026-12-31
+
+- La cuenta atrás de la ventana arranca al abrir la página y se actualiza cada segundo con el reloj del cliente, alineado al corte de 5 minutos. Sigue al volver a la pestaña.
+- El precio, el price to beat y el resto de paneles se cargan en paralelo. La primera pintura no espera a Binance, Gamma, GDELT, el calendario ni TradingView.
+- Las fuentes tipográficas ya no bloquean la hoja de estilos.
+
+## v1.04 — 2026-12-31
+
+- El price to beat queda al lado del precio actual, con el mismo tamaño y peso, y conserva la etiqueta de barrera oficial de Gamma o estimada.
+- El registro en papel de la app publicada se graba y se resuelve en el servidor cada minuto, sin depender de un navegador abierto. El bucle del proceso y la ruta `/api/cron/paper` hacen ese trabajo.
+- `GET /api/paper/stats` devuelve ventanas resueltas, acierto, Brier, tramos de calibración, P&L tras comisión y la primera y la última ventana. Exige la cabecera `X-Paper-Stats-Token`.
+- El servidor local de Python pasa a 1.04 y expone la misma ruta de estadísticas.
+- Cuando el papel resuelto llega por primera vez a 500, 1.000 o 2.000 ventanas, el servidor envía un aviso al webhook configurado. Cada hito se guarda y se reintenta con espera creciente si el envío falla.
+
+## v1.03 — 2026-12-31
+
+- La barrera usa el `priceToBeat` oficial que Polymarket publica en Gamma, con el `finalPrice` de la ventana anterior si el actual aún no aparece. Las consultas a Gamma llevan un parámetro variable porque la respuesta se cachea hasta 5 minutos.
+- El precio actual sigue siendo una estimación Binance, etiquetada como tal. El socket público de precios de Polymarket ya no entrega Chainlink: el stream en vivo pasó a PolyBolt y exige credenciales CLOB y una clave Chainlink. No se inventa ese precio.
+- El endpoint no documentado `crypto-price` no coincide con el `priceToBeat` de Gamma, así que no se usa como barrera de resolución.
+- Libro Polymarket por WebSocket público del CLOB, con REST de respaldo, reconexión con espera creciente y nueva suscripción al cambiar la ventana de 5 minutos.
+- WebSocket de Binance con varios hosts, espera creciente y etiqueta REST FALLBACK cuando el stream no abre.
+- Calendario macro de EE. UU. desde XOOMAR, sin clave. Si la fuente falla, la pantalla queda vacía y no inventa eventos.
+- GDELT: si no responde o devuelve 429, se conserva el último resultado válido o se muestra un vacío honesto, con espera antes de reintentar.
+- Registro en papel persistente: acierto, Brier, tramos de calibración, P&L al ask tras comisión taker, meta de 2,000 ventanas y exportación CSV.
+- El flujo de 5 minutos se acumula trade a trade, sin recorrer toda la cinta en cada pintado.
+- La publicación usa un backend Next con las mismas rutas `/api`. El registro, los comentarios y las visitas quedan en Postgres cuando la app se publica. El panel publicado usa la sesión de Grok Bot, no una contraseña propia. En local, `python3 server.py` sigue siendo el arranque sin npm.
+- La decisión visible sigue en ABSTENERSE: falta el TWAP Chainlink en vivo y la calibración fuera de muestra.
+
+## v1.02 — 2026-12-31
+
+- Barrera TWAP 60s estimada con velas Binance de 1s, marcada como no oficial. Si falla, respaldo con la apertura de 1 minuto.
+- P(UP) usa esa barrera, la volatilidad y, en el último minuto, el promedio ya recorrido.
+- Registro en papel por ventana: P(UP), asks, candidata, decisión y resultado Gamma cuando el mercado ya resolvió.
+- Aviso de geobloqueo. Precios Polymarket al tick de 0.1¢. Error visible si falta el libro.
+- Frescura: precio ≤ 5 s, vela 1m ≤ 90 s, libro con edad. El ticker REST se refresca cada 3 s para no bloquear en falso.
+- VWAP de sesión con el histórico de 1m desde medianoche de Costa Rica. El cambio de 5/10/15/30/60 min usa la apertura de la vela de referencia.
+- Polymarket V2 elige `positionIds` solo cuando `version` es v2. Correo de comentarios en segundo plano. `TRUST_PROXY` opcional.
+- Móvil: una columna, texto de conexión siempre visible, mascota oculta cuando tapa la decisión, tipografía mínima legible.
+- Paleta oscura con bordes cian y acentos verde, rojo, ámbar y violeta. La estructura de la mesa se mantiene.
+- La lectura técnica de indicadores queda como contexto. La decisión visible sigue en ABSTENERSE.
+
+## v1.01 — 2026-12-30
+
+- P(UP) experimental según barrera Binance estimada, volatilidad de 1m y tiempo restante.
+- Coste taker aproximado y cálculo de ventaja frente al ask; operación real bloqueada hasta calibración.
+- Compatibilidad Polymarket Protocol V2 (`positionIds`) y V1 (`clobTokenIds`).
+- Estado de conexión unificado, datos spot bloqueados con más de 5 s y actualización de la vista cada segundo.
+- Mejoras de legibilidad móvil; personaje flotante oculto en pantallas pequeñas.
+- Rate limit de comentarios y login por IP; rechazo de contraseña de ejemplo.
+- Se conserva el motor de indicadores, gráfico, contexto, noticias, comentarios y panel administrativo.
+
+**Límite:** la barrera se estima con Binance y no sustituye el TWAP oficial de Chainlink. Sin acceso a PolyBolt y sin calibración fuera de muestra, la página no habilita operaciones reales.
+
+## v1.1.0 — 2026-12-30
+
+Corrección de la auditoría de v1.0.0. No añade una probabilidad calibrada ni un resultado histórico.
+
+- El score y la decisión de ejecución quedan separados. La decisión es `ABSTENERSE` o `VIGILAR`. No hay acción de compra. El EV se declara no calculable.
+- Polymarket muestra ask, bid, mid, spread, tamaño, liquidez y el `feeSchedule` crudo. Ese esquema no se convierte a dólares.
+- El slug usa el inicio unix alineado a 300 s del reloj de Binance. Si no hay sincronización, se avisa.
+- El libro CLOB elige el mejor precio aunque el array venga desordenado, y conserva el tamaño de ese nivel.
+- Funding, open interest y Fear & Greed salen del score y se quedan como contexto. El basis se etiqueta mark/index, no como si fuera el spot ni Chainlink.
+- Las EMA de 5m, 15m y 1h se normalizan con el ATR de su propio timeframe.
+- El momentum pasa a llamarse de 3 minutos, que es la ventana que ya se calculaba.
+- El volumen de confirmación usa la última vela de 5m cerrada y su retorno, no el signo de un movimiento diminuto.
+- Flujo y libro spot votan solo por encima de un notional mínimo y se etiquetan como Binance, no como precio ejecutable de Polymarket.
+- El spread spot se muestra también en puntos básicos.
+- RSI se colorea según aporte al momentum. Un RSI bajo ya no se pinta como compra.
+- VWAP de sesión America/Costa_Rica, coherente con el reloj visible.
+- Indicadores y retornos dejan fuera la vela abierta.
+- La fecha GDELT `YYYYMMDDHHMMSS` ya no desplaza la hora un carácter.
+- Caché con una sola petición en vuelo. Un error no se guarda; se puede reutilizar el último dato bueno y marcarlo atrasado.
+- El admin exige `ADMIN_SESSION_SECRET` de al menos 32 caracteres. La contraseña ya no firma la cookie. Comparar contraseñas de distinta longitud no responde 500.
+- El límite de comentarios se poda. `ALLOW_ANY_HOST` queda apagado por defecto.
+- Pruebas nuevas del motor, del libro, de la sesión VWAP, del feed bloqueado y del secreto de admin.
+
+## v1.0.0 — 2026-12-27
+
+- Reforma total de MARKETDESK a 5TC, centrada exclusivamente en Bitcoin y ventanas UP/DOWN de 5 minutos.
+- Una única pantalla con gráfico TradingView BTC/USDT, precio Binance en vivo, temporizador de mercado y panel Polymarket de solo lectura.
+- Eliminados los 63 instrumentos y las secciones de mercados ajenos a BTC, junto con snapshots y módulos anteriores no utilizados.
+- Conservada y reducida la biblioteca de fórmulas a EMA, SMA, RSI, MACD, ATR, Bollinger, ADX y VWAP.
+- Añadido motor heurístico UP/DOWN/WAIT con score explícito, factores, umbrales y bloqueo por datos obsoletos o insuficientes.
+- Añadidos cambios por periodo, rango de 24h, spread, flujo agresor, profundidad, funding, open interest, basis, Fear & Greed y noticias GDELT.
+- Añadido backend Python con persistencia SQLite, métricas privadas, formulario de comentarios, filtro anti-spam y envío SMTP configurable a privacyarias@proton.me.
+- Añadido panel privado de administración protegido por contraseña y cookie firmada.
+- Nuevo README específico de 5TC, ejemplo de entorno y pruebas de regresión.

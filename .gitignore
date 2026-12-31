@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+data/*.sqlite3*
+data/*.db
+data/.visitor_salt
+.env
+node_modules/
+.next/
+.pglite/
+public/

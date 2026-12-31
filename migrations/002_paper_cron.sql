@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS paper_cron (
+  id INTEGER PRIMARY KEY,
+  last_run_at TEXT NOT NULL,
+  last_window BIGINT,
+  runs INTEGER NOT NULL DEFAULT 0
+);

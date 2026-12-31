@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#030712">
+  <meta name="description" content="5TC — terminal en tiempo real para análisis de Bitcoin y mercados UP/DOWN de cinco minutos.">
+  <title>5TC // BTC 5-minute terminal</title>
+  <link rel="preconnect" href="https://s3.tradingview.com" crossorigin>
+  <link rel="preconnect" href="https://data-api.binance.vision" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/5tc.css?v=1.07">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+</head>
+<body>
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand-mark" href="#top" aria-label="5TC inicio"><span>5</span><i>T</i><b>C</b></a>
+      <div class="side-rule"></div>
+      <a class="side-icon active" href="#terminal" title="Terminal BTC" aria-label="Terminal BTC"><svg viewBox="0 0 24 24"><path d="M3 17 9 11l4 4 8-10M15 5h6v6"/></svg></a>
+      <a class="side-icon" href="#indicators" title="Indicadores" aria-label="Indicadores"><svg viewBox="0 0 24 24"><path d="M3 19h18M5 16l4-5 4 3 6-9"/><path d="M16 5h3v3"/></svg></a>
+      <a class="side-icon" href="#context" title="Contexto" aria-label="Contexto"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 5-7"/></svg></a>
+      <a class="side-icon" href="#news" title="Noticias" aria-label="Noticias"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></a>
+      <div class="side-spacer"></div>
+      <button class="side-icon" id="feedbackOpen" title="Enviar comentario" aria-label="Enviar comentario"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8 8 0 0 1-3.4-.8L4 20l1.5-4A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg></button>
+      <div class="side-live" id="sideLive"><span class="pulse"></span><small id="sideLiveText">CONNECTING</small></div>
+    </aside>
+
+    <main class="main-area" id="top">
+      <header class="topbar">
+        <div class="top-brand"><strong>5TC</strong><span>BITCOIN FIVE-MINUTE DESK</span></div>
+        <div class="top-center"><span class="market-symbol"><i class="btc-coin">₿</i> BTC / USDT</span><span class="market-tag">SPOT · BINANCE</span></div>
+        <div class="top-right">
+          <span id="feedState" class="feed-state"><i class="pulse"></i><b>CONNECTING</b></span>
+          <span class="utc-clock" id="localClock">--:--:--</span>
+          <button class="icon-button" id="refreshBtn" title="Actualizar datos" aria-label="Actualizar datos"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3"/></svg></button>
+        </div>
+      </header>
+
+      <div class="geo-banner" id="geoBanner" hidden role="status"></div>
+      <section class="ticker-strip" aria-label="Precio y mercado BTC">
+        <div class="ticker-main">
+          <div class="price-pair">
+            <div class="price-block">
+              <div class="micro-label">BITCOIN / TETHER <span class="live-chip" id="livePriceLabel">● CONNECTING</span></div>
+              <div class="price-row"><strong id="btcPrice">—</strong><span id="priceChange" class="change neutral">—</span></div>
+              <div class="price-foot"><span id="priceSource">Fuente: Binance Spot · esperando datos</span><span id="priceUpdated">—</span></div>
+            </div>
+            <div class="price-block barrier-block">
+              <div class="micro-label" id="heroStrikeLabel">PRICE TO BEAT</div>
+              <div class="price-row"><strong id="heroStrikeValue">—</strong></div>
+              <div class="price-foot"><span id="heroStrikeSource">Barrera pendiente</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="window-clock">
+          <div class="micro-label">MERCADO ACTUAL <span class="market-tag small">5 MIN</span></div>
+          <div class="clock-row"><strong id="windowCountdown">05:00</strong><span id="windowStatus">NUEVA VENTANA EN</span></div>
+          <div class="clock-track"><span id="windowProgress"></span></div>
+          <div class="window-start" id="windowStart">—</div>
+          <div class="window-start" id="clockSource">RELOJ —</div>
+        </div>
+        <div class="ticker-meta">
+          <div><span>HIGH 24H</span><b id="high24">—</b></div>
+          <div><span>LOW 24H</span><b id="low24">—</b></div>
+          <div><span>VOL. 24H</span><b id="vol24">—</b></div>
+          <div><span>SPREAD</span><b id="spread">—</b></div>
+        </div>
+      </section>
+
+      <div class="dashboard-grid" id="terminal">
+        <section class="panel chart-panel">
+          <div class="panel-head chart-head">
+            <div><div class="panel-kicker">PRIMARY TERMINAL <span class="cyan-dot"></span></div><h1>BTC / USDT <span class="heading-muted">· 5 MIN</span></h1></div>
+            <div class="chart-actions"><span class="exchange-pill">TRADINGVIEW</span><a href="https://www.tradingview.com/chart/?symbol=BINANCE%3ABTCUSDT" target="_blank" rel="noopener">ABRIR GRÁFICO ↗</a></div>
+          </div>
+          <div class="tv-wrap">
+            <div id="tv_chart" class="tv-chart">
+              <div class="tv-fallback"><span class="loader-ring"></span><b>CARGANDO TRADINGVIEW</b><small>BINANCE:BTCUSDT · 5m</small></div>
+            </div>
+          </div>
+          <div class="chart-foot"><span><i class="source-dot"></i> Gráfico TradingView · símbolo BINANCE:BTCUSDT</span><span>Precio principal: Binance Spot <b id="chartLast">—</b></span></div>
+        </section>
+
+        <aside class="right-column">
+          <section class="panel signal-panel" id="decisionPanel">
+            <div class="panel-head compact-head"><div><div class="panel-kicker">CONTEXTO TÉCNICO · NO DECIDE</div><h2>LECTURA BINANCE</h2></div><span class="engine-status" id="engineStatus">WAIT</span></div>
+            <div class="signal-core wait" id="signalCore">
+              <div class="signal-word" id="signalWord">WAIT</div>
+              <div class="signal-sub" id="signalSubtitle">ESPERANDO DATOS REALES</div>
+              <div class="signal-score"><span>LECTURA TÉCNICA (NO PROBABILIDAD)</span><b id="signalScore">— / 100</b></div>
+              <div class="score-track"><span id="scoreFill"></span></div>
+            </div>
+            <div class="signal-reason" id="signalReason">El motor necesita velas cerradas suficientes. Esto no es una probabilidad ni una orden.</div>
+            <div class="factor-list" id="factorList"></div>
+            <p class="signal-disclaimer">Sesgo calculado con Binance Spot. No es el precio Chainlink de resolución ni una recomendación de compra. Funding, open interest y Fear & Greed no votan.</p>
+            <div class="signal-footer"><span>CONTEXTO TÉCNICO · NO DECIDE UP/DOWN</span><span id="signalTime">—</span></div>
+          </section>
+
+          <section class="panel polymarket-panel">
+            <div class="panel-head compact-head"><div><div class="panel-kicker">PREDICTION MARKET</div><h2>POLYMARKET <span class="poly-live" id="polyConnection">● STATUS</span></h2></div><span class="market-tag small">BTC 5M</span></div>
+            <div class="poly-title" id="polyTitle">Buscando mercado activo…</div>
+            <div class="poly-slug" id="polySlug">—</div>
+            <div class="poly-quotes">
+              <div class="poly-quote up"><span>UP · ASK EJECUTABLE</span><b id="polyUp">—</b><small id="polyUpBid">BID —</small></div>
+              <div class="poly-quote down"><span>DOWN · ASK EJECUTABLE</span><b id="polyDown">—</b><small id="polyDownBid">BID —</small></div>
+            </div>
+            <div class="poly-micro"><div><span id="strikeLabel">BARRERA</span><b id="strikeValue">—</b></div><div><span id="distanceLabel">PRECIO EST. − BARRERA</span><b id="strikeDistance">—</b></div><div><span>P(UP) EXPERIMENTAL</span><b id="probabilityValue">—</b></div>
+              <div><span>MID UP</span><b id="polyMid">—</b></div>
+              <div><span>SPREAD UP</span><b id="polySpread">—</b></div>
+              <div><span>TAMAÑO ASK</span><b id="polyAskSize">—</b></div>
+              <div><span>COSTE AL ASK</span><b id="polyCost">—</b></div>
+            </div>
+            <div class="decision-box">
+              <div class="decision-head"><span>DECISIÓN</span><b id="decisionAction" class="decision-action abstain">ABSTENERSE</b></div>
+              <p id="decisionEv">EV no calculable: el score no es una probabilidad.</p>
+              <ul id="decisionReasons"></ul>
+              <div class="fee-line" id="polyFee">comisión no informada</div>
+            </div>
+            <div class="poly-bottom"><span id="polyLiquidity">Liquidez: —</span><a id="polyLink" href="https://polymarket.com" target="_blank" rel="noopener">VER MERCADO ↗</a></div>
+            <div class="poly-note" id="polyNote">Solo lectura. No conecta una wallet ni envía órdenes.</div>
+            <div class="paper-line" id="paperSummary">Registro en papel: esperando al servidor.</div>
+            <div class="paper-line" id="paperBuckets"></div>
+            <div class="paper-actions"><a id="paperCsv" href="/api/paper.csv">EXPORTAR CSV</a></div>
+          </section>
+
+          <section class="panel range-panel">
+            <div class="panel-head compact-head"><div><div class="panel-kicker">INTRADAY STRUCTURE</div><h2>RANGO Y FLUJO</h2></div><span class="tiny-source">BINANCE</span></div>
+            <div class="range-row"><span>24H RANGE POSITION</span><b id="rangePosition">—</b></div>
+            <div class="range-track"><i id="rangeMarker"></i></div>
+            <div class="range-ends"><span id="rangeLow">—</span><span id="rangeHigh">—</span></div>
+            <div class="flow-stats"><div><span>BUY FLOW 5M</span><b class="green-text" id="buyFlow">—</b></div><div><span>SELL FLOW 5M</span><b class="red-text" id="sellFlow">—</b></div><div><span>BOOK IMBALANCE</span><b id="bookImbalance">—</b></div></div>
+            <p class="flow-note" id="flowNote">Flujo y libro son Binance Spot. No son el precio ejecutable de Polymarket.</p>
+          </section>
+        </aside>
+      </div>
+
+      <section class="timeframe-strip panel" aria-label="Rendimiento por temporalidad">
+        <div class="tf-title"><span class="panel-kicker">BTC PERFORMANCE</span><b>CAMBIO POR<br> TEMPORALIDAD</b></div>
+        <div class="tf-cell"><span>24 HORAS</span><b id="ret24h">—</b></div>
+        <div class="tf-cell"><span>4 HORAS</span><b id="ret4h">—</b></div>
+        <div class="tf-cell"><span>1 HORA</span><b id="ret1h">—</b></div>
+        <div class="tf-cell"><span>30 MIN</span><b id="ret30m">—</b></div>
+        <div class="tf-cell"><span>15 MIN</span><b id="ret15m">—</b></div>
+        <div class="tf-cell"><span>10 MIN</span><b id="ret10m">—</b></div>
+        <div class="tf-cell"><span>5 MIN</span><b id="ret5m">—</b></div>
+      </section>
+
+      <section class="indicator-section" id="indicators">
+        <div class="section-title"><div><span class="panel-kicker">TECHNICAL SNAPSHOT</span><h2>INDICADORES EN TIEMPO REAL</h2></div><span class="section-note">Cálculo local · velas Binance · se excluye la vela abierta donde corresponde</span></div>
+        <div class="indicators-grid">
+          <article class="panel indicator-card"><div class="indicator-head"><div><span class="indicator-name">RSI <small>(14)</small></span><small class="indicator-sub">MOMENTUM · 1M CERRADO</small></div><b id="rsiValue">—</b></div><canvas id="rsiCanvas" height="84"></canvas><div class="indicator-foot"><span>No es reversión</span><span id="rsiHint">50 = neutro</span></div></article>
+          <article class="panel indicator-card"><div class="indicator-head"><div><span class="indicator-name">VOLUME</span><small class="indicator-sub">5M CERRADA · BASE BTC</small></div><b id="volumeValue">—</b></div><canvas id="volumeCanvas" height="84"></canvas><div class="indicator-foot"><span>Cerrada <b id="volumeNow">—</b></span><span>Media previa <b id="volumeAvg">—</b></span></div></article>
+          <article class="panel indicator-card"><div class="indicator-head"><div><span class="indicator-name">MACD <small>(12,26,9)</small></span><small class="indicator-sub">TREND MOMENTUM · 1M</small></div><b id="macdValue">—</b></div><canvas id="macdCanvas" height="84"></canvas><div class="indicator-foot"><span>Histograma</span><span id="macdSignal">Señal —</span></div></article>
+          <article class="panel indicator-card"><div class="indicator-head"><div><span class="indicator-name">BOLLINGER <small>(20,2)</small></span><small class="indicator-sub">VOLATILITY · 1M</small></div><b id="bbValue">—</b></div><canvas id="bbCanvas" height="84"></canvas><div class="indicator-foot"><span>Upper <b id="bbUpper">—</b></span><span>Lower <b id="bbLower">—</b></span></div></article>
+          <article class="panel indicator-card compact-ind"><div class="indicator-head"><div><span class="indicator-name">ATR <small>(14)</small></span><small class="indicator-sub">RANGO MEDIO · 5M</small></div><b id="atrValue">—</b></div><div class="metric-big" id="atrPct">—</div><div class="indicator-foot"><span>Volatilidad relativa</span><span id="volatilityRegime">—</span></div></article>
+          <article class="panel indicator-card compact-ind"><div class="indicator-head"><div><span class="indicator-name">ADX <small>(14)</small></span><small class="indicator-sub">FUERZA DE TENDENCIA · 5M</small></div><b id="adxValue">—</b></div><div class="adx-bar"><i id="adxFill"></i></div><div class="indicator-foot"><span id="diPlus">+DI —</span><span id="diMinus">−DI —</span></div></article>
+          <article class="panel indicator-card compact-ind"><div class="indicator-head"><div><span class="indicator-name">VWAP</span><small class="indicator-sub">SESIÓN COSTA RICA · 1M COMPLETA</small></div><b id="vwapSide">—</b></div><div class="metric-big" id="vwapValue">—</div><div class="indicator-foot"><span>Spot vs VWAP</span><span id="vwapDistance">—</span></div></article>
+          <article class="panel indicator-card compact-ind"><div class="indicator-head"><div><span class="indicator-name">EMA TREND</span><small class="indicator-sub">9 / 21 / 50 · 5M</small></div><b id="emaSignal">—</b></div><div class="ema-values"><span>EMA 9 <b id="ema9">—</b></span><span>EMA 21 <b id="ema21">—</b></span><span>EMA 50 <b id="ema50">—</b></span></div><div class="indicator-foot"><span>Sesgo de estructura</span><span id="trend15m">15m —</span></div></article>
+        </div>
+      </section>
+
+      <section class="lower-grid" id="context">
+        <section class="panel context-panel">
+          <div class="panel-head"><div><div class="panel-kicker">FUNDAMENTAL & DERIVATIVES</div><h2>CONTEXTO DE MERCADO BTC</h2></div><span class="tiny-source">FUENTES EXTERNAS</span></div>
+          <div class="context-metrics">
+            <div class="context-metric"><span>FEAR & GREED</span><b id="fearValue">—</b><small id="fearLabel">Diario · fuera de la señal 5m</small></div>
+            <div class="context-metric"><span>FUNDING RATE</span><b id="fundingValue">—</b><small id="fundingLabel">No entra en el score</small></div>
+            <div class="context-metric"><span>OPEN INTEREST</span><b id="oiValue">—</b><small id="oiChange">Nivel, no dirección</small></div>
+            <div class="context-metric"><span>MARK / INDEX</span><b id="basisValue">—</b><small id="basisLabel">No es Chainlink ni el spot</small></div>
+          </div>
+          <div class="context-readout"><span class="readout-icon">◈</span><div><b id="fundamentalHeadline">Contexto fundamental pendiente</b><p id="fundamentalText">Cuando las fuentes respondan, aquí aparecerán sentimiento, posicionamiento de futuros y lectura del contexto. Los datos no disponibles no se reemplazan con estimaciones.</p></div></div>
+          <div class="context-bottom"><span>Sentimiento: Alternative.me</span><span>Derivados: Binance USDⓈ-M Futures</span><span id="fundamentalUpdated">—</span></div>
+        </section>
+
+        <section class="panel news-panel" id="news">
+          <div class="panel-head"><div><div class="panel-kicker">GLOBAL EVENTS · BITCOIN</div><h2>NEWS STREAM</h2></div><span class="news-status" id="newsStatus">CARGANDO</span></div>
+          <div class="macro-box" id="macroBox"><div class="macro-head"><span>CALENDARIO MACRO EE. UU.</span><b id="macroStatus">CARGANDO</b></div><div id="macroList" class="macro-list"><div class="empty-state">Consultando calendario…</div></div></div>
+          <div id="newsList" class="news-list"><div class="empty-state"><span class="loader-ring"></span><span>Consultando GDELT…</span></div></div>
+          <div class="news-foot"><span>GDELT · titulares externos, no verificados automáticamente</span><button id="newsRefresh" class="text-button">ACTUALIZAR ↻</button></div>
+        </section>
+      </section>
+
+      <footer class="footer-bar">
+        <div class="footer-brand"><b>5TC</b><span>v1.07 · PROBABILIDAD EXPERIMENTAL · SIN DINERO REAL</span></div>
+        <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
+      </footer>
+    </main>
+  </div>
+
+  <div class="mascot" id="mascot" aria-label="Guardián original de 5TC">
+    <div class="mascot-label">5TC SENTINEL <span>NEW MARKET 5M</span></div>
+    <svg viewBox="0 0 150 168" role="img" aria-label="Personaje original de 5TC, guardián geométrico con capucha oscura y visor cian">
+      <defs>
+        <linearGradient id="sentinelHood" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#27566a"/><stop offset="1" stop-color="#071923"/></linearGradient>
+        <linearGradient id="sentinelArmor" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#39d9cb"/><stop offset="1" stop-color="#176b75"/></linearGradient>
+      </defs>
+      <path d="M18 161 Q19 118 34 98 L29 57 Q28 19 75 8 Q122 19 121 57 L116 98 Q132 120 132 161Z" fill="url(#sentinelHood)" stroke="#2f8b9b" stroke-width="2"/>
+      <g class="mascot-bust">
+        <path d="M34 160 Q34 119 51 107 L75 120 99 107 Q117 119 117 160Z" fill="url(#sentinelArmor)" stroke="#153f50" stroke-width="2"/>
+        <path d="M52 111 75 131 98 111 91 157 75 146 59 157Z" fill="#102c3b" stroke="#5be7dc" stroke-width="1.5"/>
+        <path d="M61 137h28l-5 9H66Z" fill="#43dbe0" opacity=".8"/>
+      </g>
+      <path d="M43 52 Q45 26 75 23 Q105 26 107 52 L102 91 Q94 108 75 111 Q56 108 48 91Z" fill="#102a38" stroke="#4e9ba7" stroke-width="2"/>
+      <path d="M39 58 Q39 22 75 14 Q111 22 111 58 L101 72 96 49 75 41 54 49 49 72Z" fill="#214c5d" stroke="#4e9ba7" stroke-width="2"/>
+      <path d="M48 69 66 62 75 66 84 62 102 69 96 84 84 90 75 87 66 90 54 84Z" fill="#07131e" stroke="#38cdd2" stroke-width="1.5"/>
+      <path d="M57 77 69 73 73 77 69 82 57 82Z M93 77 81 73 77 77 81 82 93 82Z" fill="#4af2e4"/>
+      <path d="M75 89 70 98 75 101 80 98Z" fill="#3ed8ce"/>
+      <path d="M75 31v9 M66 36h18" stroke="#4ce7db" stroke-width="2" stroke-linecap="round"/>
+      <path d="M23 124 13 145 34 140 M127 124 137 145 116 140" fill="none" stroke="#39c9c5" stroke-width="2" opacity=".8"/>
+    </svg>
+    <div class="mascot-glow"></div>
+  </div>
+
+  <div class="modal-backdrop" id="feedbackModal" hidden>
+    <section class="modal panel" role="dialog" aria-modal="true" aria-labelledby="feedbackTitle">
+      <button class="modal-close" data-close="feedbackModal" aria-label="Cerrar">×</button>
+      <div class="panel-kicker">USER FEEDBACK · 5TC</div><h2 id="feedbackTitle">ENVÍA UN COMENTARIO</h2>
+      <p class="modal-copy">Los comentarios se guardan en el servidor y se envían al equipo de 5TC.</p>
+      <form id="feedbackForm">
+        <label>Nombre o alias <span>OPCIONAL</span><input name="name" maxlength="60" autocomplete="nickname" placeholder="Alias"></label>
+        <label>Correo para responder <span>OPCIONAL</span><input name="email" type="email" maxlength="120" autocomplete="email" placeholder="tu@correo.com"></label>
+        <label>Comentario <textarea name="message" required minlength="12" maxlength="2000" rows="5" placeholder="Escribe tu comentario, sugerencia o reporte…"></textarea></label>
+        <input name="website" class="hp-field" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="form-bottom"><span id="feedbackStatus">No incluyas contraseñas ni claves.</span><button class="neon-button" type="submit">ENVIAR COMENTARIO ↗</button></div>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="adminModal" hidden>
+    <section class="modal panel admin-modal" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
+      <button class="modal-close" data-close="adminModal" aria-label="Cerrar">×</button>
+      <div class="panel-kicker">PRIVATE OWNER CONSOLE</div><h2 id="adminTitle">PANEL PRIVADO 5TC</h2>
+      <form id="adminLoginForm"><label>Contraseña de administración<input name="password" type="password" required autocomplete="current-password" placeholder="ADMIN_PASSWORD"></label><button class="neon-button" type="submit">ACCEDER</button></form>
+      <div id="adminStats" class="admin-stats" hidden></div>
+      <p class="modal-copy" id="adminStatus">Las métricas y los comentarios no son visibles para los visitantes.</p>
+    </section>
+  </div>
+
+  <script src="/js/indicators.js?v=1.07"></script>
+  <script src="/js/engine.js?v=1.07"></script>
+  <script src="/js/5tc.js?v=1.07"></script>
+</body>
+</html>
