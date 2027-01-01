@@ -1,4 +1,4 @@
-# 5TC v1.08 — Mesa de lectura BTC a 5 minutos
+# 5TC v1.09 — Mesa de lectura BTC a 5 minutos
 
 5TC muestra en una pantalla el mercado BTC Up/Down de cinco minutos de Polymarket. No envía órdenes, no pide wallet y no presenta el score como probabilidad. La decisión visible permanece en **ABSTENERSE** hasta que haya una muestra grande y una ventaja medida.
 
@@ -16,7 +16,7 @@ El socket antiguo `wss://ws-live-data.polymarket.com`, tema `crypto_prices_chain
 
 ## Decisión bloqueada
 
-Cada ventana tiene una sola decisión: UP, DOWN o ABSTENERSE. El modelo puede esperar hasta 3 minutos desde la apertura. Al principio espera 90 segundos; después puede mover ese momento según el P&L de ventanas ya resueltas, siempre entre 0 y 180 segundos. Antes de los 3:00 también espera price to beat, precio actual y asks utilizables. A los 3:00 se bloquea sí o sí. La hora, el price to beat, el precio en vivo, los asks y la confianza quedan guardados y no cambian. El P&L usa solo esa decisión y ese ask.
+Cada ventana tiene una sola decisión: UP, DOWN o ABSTENERSE. El modelo puede esperar hasta 3 minutos desde la apertura. Al principio espera 90 segundos; después puede mover ese momento según el P&L de las apuestas en papel ya resueltas, siempre entre 0 y 180 segundos. Antes de los 3:00 también espera price to beat, precio actual y asks utilizables. A los 3:00 se bloquea sí o sí. La hora, el price to beat, el precio en vivo, los asks y la confianza quedan guardados y no cambian. El P&L público usa solo esa decisión y ese ask. Aunque la página muestre ABSTENERSE, se guarda la apuesta en papel que el modelo habría tomado en ese momento. Los precios y esa apuesta se siguen anotando hasta los 180 s, también después del bloqueo.
 
 ## Post-mortem
 
@@ -87,7 +87,7 @@ En las primeras ventanas guardadas se compararon, siempre walk-forward, el preci
 La página recomienda UP o DOWN solo si se cumplen todas estas condiciones:
 
 - unas 3000 ventanas aprendidas;
-- al menos 40 recomendaciones ya resueltas;
+- al menos 40 apuestas en papel ya resueltas, aunque la decisión pública siguiera en ABSTENERSE;
 - el intervalo del acierto en esas recomendaciones supera el coste medio tras comisión;
 - el intervalo del P&L medio tras comisión queda por encima de cero;
 - el Brier del modelo no es peor que el del mercado.

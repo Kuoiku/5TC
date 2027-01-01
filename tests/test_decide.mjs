@@ -17,6 +17,24 @@ const samples = Array.from({ length: 8 }, () => ({
 }));
 assert.equal(chooseTiming(samples).commitSecond, 120);
 assert.equal(chooseTiming(samples.slice(0, 3)).commitSecond, 90);
+const abstain = Array.from({ length: 12 }, () => ({
+  outcome: "UP",
+  ticks: [
+    { elapsed: 0, side: "ABSTENERSE", pnl: 0 },
+    { elapsed: 90, side: "ABSTENERSE", pnl: 0 },
+    { elapsed: 180, side: "ABSTENERSE", pnl: 0 },
+  ],
+}));
+assert.equal(chooseTiming(abstain).commitSecond, 90);
+assert.equal(chooseTiming(abstain).samples, 0);
+const shadowTicks = Array.from({ length: 8 }, () => ({
+  outcome: "UP",
+  ticks: [
+    { elapsed: 90, side: "ABSTENERSE", shadow: "DOWN", pnl: -0.5 },
+    { elapsed: 150, side: "ABSTENERSE", shadow: "UP", pnl: 0.4 },
+  ],
+}));
+assert.equal(chooseTiming(shadowTicks).commitSecond, 150);
 
 const report = postmortem({
   side: "UP",

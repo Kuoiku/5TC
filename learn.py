@@ -224,8 +224,20 @@ def evaluate(forecasts: list[dict[str, Any]]) -> dict[str, Any]:
         ask_down = _num(row.get("ask_down"))
         # Threshold uses only windows already resolved before this one.
         seen = index
-        locked = row.get("decision")
-        model_side = locked if locked in ("UP", "DOWN") else (None if locked == "ABSTENERSE" else side_if_edge(p, ask_up, ask_down, seen))
+        # The public decision stays ABSTENERSE while the gate is closed.
+        # The gate is scored on the shadow side the model would have taken
+        # at the locked price, so resolved paper bets can accumulate.
+        shadow = row.get("shadow_side")
+        if shadow in ("UP", "DOWN"):
+            model_side = shadow
+        elif shadow == "ABSTENERSE":
+            model_side = None
+        else:
+            locked = row.get("decision")
+            if locked in ("UP", "DOWN"):
+                model_side = locked
+            else:
+                model_side = side_if_edge(p, ask_up, ask_down, seen)
         if model_side:
             pnl = bet_pnl(model_side, row["outcome"], ask_up, ask_down)
             if pnl is not None:

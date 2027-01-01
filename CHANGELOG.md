@@ -1,5 +1,12 @@
 # 5TC — CHANGELOG
 
+## v1.09 — 2027-01-01
+
+- Los titulares, dominios, calendario, historial y comentarios se escapan antes de pintarse. Un enlace solo se usa si es http o https.
+- Mientras la recomendación pública sigue en ABSTENERSE, cada ventana guarda la apuesta en papel que el modelo habría tomado con el precio bloqueado. El umbral se evalúa con esas apuestas, así que puede abrirse cuando la muestra y los intervalos lo permiten.
+- Los ticks siguen hasta los 180 s aunque la decisión ya esté bloqueada. El segundo de decisión se elige solo con apuestas en papel; si aún no hay suficientes, se mantiene 90 s.
+- La base `data/5tc.sqlite3` de v1.08 se conserva. Al arrancar se añaden las columnas de la apuesta en papel y se rellenan las ventanas ya guardadas.
+
 ## v1.08 — 2026-12-31
 
 - El registro de ventanas sigue en el servidor, sin navegador. En local, `python3 collect.py` graba y resuelve cada ventana en `data/5tc.sqlite3` y `data/5tc-paper.csv`.

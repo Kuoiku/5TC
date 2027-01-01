@@ -82,6 +82,55 @@ class LearnTests(unittest.TestCase):
         self.assertEqual(first, learn.predict(fresh, learn.features(rows[0]), learn.market_prob(rows[0]), 0))
         self.assertNotEqual(second, learn.predict(fresh, learn.features(rows[1]), learn.market_prob(rows[1]), 0))
 
+    def test_closed_gate_still_counts_shadow_bets(self):
+        forecasts = []
+        for i in range(50):
+            outcome = "UP" if i % 2 == 0 else "DOWN"
+            forecasts.append({
+                "outcome": outcome,
+                "p_learned": 0.92 if outcome == "UP" else 0.08,
+                "p_market": 0.55 if outcome == "UP" else 0.45,
+                "ask_up": 0.40,
+                "ask_down": 0.40,
+                "decision": "ABSTENERSE",
+                "shadow_side": outcome,
+            })
+        stats = learn.evaluate(forecasts)
+        self.assertEqual(stats["recommendedN"], 50)
+        self.assertFalse(stats["gateOpen"])
+        self.assertTrue(any("3000" in reason for reason in stats["gateReasons"]))
+
+    def test_legacy_abstain_without_shadow_uses_locked_edge(self):
+        forecasts = [{
+            "outcome": "UP",
+            "p_learned": 0.92,
+            "p_market": 0.55,
+            "ask_up": 0.40,
+            "ask_down": 0.62,
+            "decision": "ABSTENERSE",
+        }]
+        stats = learn.evaluate(forecasts)
+        self.assertEqual(stats["recommendedN"], 1)
+
+    def test_three_thousand_shadow_windows_can_open_the_gate(self):
+        forecasts = []
+        for i in range(3000):
+            outcome = "UP" if i % 2 == 0 else "DOWN"
+            forecasts.append({
+                "outcome": outcome,
+                "p_learned": 0.93 if outcome == "UP" else 0.07,
+                "p_market": 0.58 if outcome == "UP" else 0.42,
+                "ask_up": 0.42,
+                "ask_down": 0.42,
+                "decision": "ABSTENERSE",
+                "shadow_side": outcome,
+            })
+        stats = learn.evaluate(forecasts)
+        self.assertEqual(stats["windowsLearned"], 3000)
+        self.assertGreaterEqual(stats["recommendedN"], 40)
+        self.assertTrue(stats["gateOpen"])
+        self.assertTrue(all(row["decision"] == "ABSTENERSE" for row in forecasts))
+
 
 if __name__ == "__main__":
     unittest.main()

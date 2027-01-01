@@ -69,7 +69,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "1.08"
+APP_VERSION = "1.09"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -205,6 +205,7 @@ def initialize_db() -> None:
             ("confidence", "REAL"),
             ("live_price", "REAL"),
             ("features", "TEXT"),
+            ("shadow_side", "TEXT"),
         ):
             present = {row[1] for row in con.execute("PRAGMA table_info(window_log)")}
             if column not in present:
@@ -220,8 +221,13 @@ def initialize_db() -> None:
             ask_up REAL,
             ask_down REAL,
             side TEXT,
+            shadow_side TEXT,
             PRIMARY KEY (window_start, elapsed)
         )""")
+        tick_cols = {row[1] for row in con.execute("PRAGMA table_info(window_tick)")}
+        if "shadow_side" not in tick_cols:
+            con.execute("ALTER TABLE window_tick ADD COLUMN shadow_side TEXT")
+        _backfill_shadow(con)
         con.execute("""CREATE TABLE IF NOT EXISTS window_postmortem (
             window_start INTEGER PRIMARY KEY,
             created_at TEXT NOT NULL,
@@ -1041,17 +1047,42 @@ def resolve_window(start: int) -> None:
             )
 
 
+def _shadow_from_forecast(p_learned: float | None, ask_up: float | None, ask_down: float | None, seen: int) -> str:
+    side = learn.side_if_edge(p_learned, ask_up, ask_down, seen)
+    return side if side in ("UP", "DOWN") else "ABSTENERSE"
+
+
+def _backfill_shadow(con: sqlite3.Connection) -> None:
+    """Fill shadow sides for windows recorded before v1.09. Does not change decisions."""
+    rows = con.execute(
+        """SELECT w.window_start, w.decision, w.ask_up, w.ask_down, w.shadow_side, w.outcome, f.p_learned
+           FROM window_log w LEFT JOIN model_forecast f ON f.window_start=w.window_start
+           ORDER BY w.window_start ASC"""
+    ).fetchall()
+    seen = 0
+    for row in rows:
+        if row["shadow_side"] not in ("UP", "DOWN", "ABSTENERSE"):
+            p = row["p_learned"]
+            shadow = _shadow_from_forecast(None if p is None else float(p), row["ask_up"], row["ask_down"], seen)
+            con.execute("UPDATE window_log SET shadow_side=? WHERE window_start=?", (shadow, row["window_start"]))
+        if row["outcome"] in ("UP", "DOWN") and row["p_learned"] is not None:
+            seen += 1
+    ticks = con.execute(
+        """SELECT window_start, elapsed, p_up, ask_up, ask_down, shadow_side
+           FROM window_tick WHERE shadow_side IS NULL OR shadow_side NOT IN ('UP','DOWN','ABSTENERSE')"""
+    ).fetchall()
+    for tick in ticks:
+        shadow = _shadow_from_forecast(tick["p_up"], tick["ask_up"], tick["ask_down"], 0)
+        con.execute(
+            "UPDATE window_tick SET shadow_side=? WHERE window_start=? AND elapsed=?",
+            (shadow, tick["window_start"], tick["elapsed"]),
+        )
+
+
 def current_commit_second() -> int:
     with database() as con:
         row = con.execute("SELECT commit_second FROM timing_state WHERE id=1").fetchone()
     return decide.commit_second(None if not row else row[0])
-
-
-def _model_side_now(p_learned: float | None, ask_up: float | None, ask_down: float | None, seen: int, gate_open: bool) -> str:
-    if not gate_open:
-        return "ABSTENERSE"
-    side = learn.side_if_edge(p_learned, ask_up, ask_down, seen)
-    return side if side in ("UP", "DOWN") else "ABSTENERSE"
 
 
 def record_paper_window() -> None:
@@ -1085,7 +1116,8 @@ def record_paper_window() -> None:
         stats_gate = False
     feats = learn.features(book)
     p_learned = learn.predict(weights, feats, p_market, seen)
-    side_now = _model_side_now(p_learned, ask_up, ask_down, seen, stats_gate)
+    shadow_now = _shadow_from_forecast(p_learned, ask_up, ask_down, seen)
+    side_now = shadow_now if stats_gate else "ABSTENERSE"
     asks_ready = ask_up is not None and ask_down is not None and 0.05 <= ask_up <= 0.95 and 0.05 <= ask_down <= 0.95
     ready = bool(barrier.get("official") and barrier.get("livePrice") is not None and barrier.get("priceToBeat") is not None and asks_ready)
     chosen = current_commit_second()
@@ -1093,17 +1125,17 @@ def record_paper_window() -> None:
         with database() as con:
             row = con.execute("SELECT locked, decision FROM window_log WHERE window_start=?", (start,)).fetchone()
             already_locked = bool(row and row["locked"])
-            if not already_locked and elapsed <= decide.DEADLINE_S and barrier.get("livePrice") is not None:
+            if elapsed <= decide.DEADLINE_S and barrier.get("livePrice") is not None:
                 con.execute(
                     """INSERT OR REPLACE INTO window_tick(
-                        window_start, elapsed, captured_at, live_price, price_to_beat, p_up, p_market, ask_up, ask_down, side
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                    (start, float(elapsed), utc_iso(), barrier.get("livePrice"), barrier.get("priceToBeat"), p_learned, p_market, ask_up, ask_down, side_now),
+                        window_start, elapsed, captured_at, live_price, price_to_beat, p_up, p_market, ask_up, ask_down, side, shadow_side
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (start, float(elapsed), utc_iso(), barrier.get("livePrice"), barrier.get("priceToBeat"), p_learned, p_market, ask_up, ask_down, side_now, shadow_now),
                 )
             if row and not already_locked and elapsed >= decide.DEADLINE_S:
                 con.execute(
-                    "UPDATE window_log SET locked=1 WHERE window_start=? AND locked=0",
-                    (start,),
+                    "UPDATE window_log SET locked=1, shadow_side=COALESCE(shadow_side, ?) WHERE window_start=? AND locked=0",
+                    (shadow_now if ready else "ABSTENERSE", start),
                 )
                 already_locked = True
             if not row and not already_locked and decide.should_lock(elapsed, chosen, ready):
@@ -1113,13 +1145,14 @@ def record_paper_window() -> None:
                     """INSERT OR IGNORE INTO window_log(
                         window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down,
                         candidate, decision, bid_up, bid_down, price_to_beat, spread_up,
-                        locked, decision_elapsed, confidence, live_price, features
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)""",
+                        locked, decision_elapsed, confidence, live_price, features, shadow_side
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)""",
                     (
                         start, utc_iso(), barrier.get("strike"), barrier.get("source") or "polymarket",
                         barrier.get("livePrice"), p_learned, ask_up, ask_down, side, side,
                         bid_up, bid_down, barrier.get("priceToBeat"), spread_up,
                         float(min(elapsed, decide.DEADLINE_S)), confidence, barrier.get("livePrice"), learn.dumps(feats),
+                        shadow_now if ready and elapsed <= decide.DEADLINE_S else "ABSTENERSE",
                     ),
                 )
             pending = con.execute(
@@ -1161,7 +1194,7 @@ def paper_rows() -> list[sqlite3.Row]:
         return con.execute(
             """SELECT window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down, bid_up, bid_down,
                       spread_up, candidate, decision, outcome, resolved_at, resolution_source, price_to_beat, final_price,
-                      locked, decision_elapsed, confidence, live_price
+                      locked, decision_elapsed, confidence, live_price, shadow_side
                FROM window_log ORDER BY window_start DESC"""
         ).fetchall()
 
@@ -1247,7 +1280,7 @@ def paper_csv() -> str:
     header = [
         "window_start", "recorded_at", "strike", "strike_source", "price_to_beat", "final_price", "spot", "p_up",
         "bid_up", "ask_up", "bid_down", "ask_down", "spread_up", "candidate", "decision", "outcome",
-        "resolution_source", "resolved_at", "locked", "decision_elapsed", "confidence", "live_price",
+        "resolution_source", "resolved_at", "locked", "decision_elapsed", "confidence", "live_price", "shadow_side",
     ]
     lines = [",".join(header)]
     for row in reversed(rows):
@@ -1520,7 +1553,7 @@ def model_summary() -> dict[str, Any]:
         with database() as con:
             rows = con.execute(
                 """SELECT f.window_start, f.p_learned, f.p_market, f.ask_up, f.ask_down, f.outcome, f.predicted_at, f.learned_at,
-                          w.decision
+                          w.decision, w.shadow_side
                    FROM model_forecast f LEFT JOIN window_log w ON w.window_start=f.window_start
                    ORDER BY f.window_start ASC"""
             ).fetchall()
@@ -1718,16 +1751,17 @@ def _refresh_timing(con: sqlite3.Connection) -> None:
     samples = []
     for row in resolved:
         ticks = con.execute(
-            "SELECT elapsed, side, ask_up, ask_down FROM window_tick WHERE window_start=? ORDER BY elapsed ASC",
+            "SELECT elapsed, side, shadow_side, ask_up, ask_down, p_up FROM window_tick WHERE window_start=? ORDER BY elapsed ASC",
             (row["window_start"],),
         ).fetchall()
         packed = []
         for tick in ticks:
-            side = tick["side"] or "ABSTENERSE"
+            shadow = tick["shadow_side"] if tick["shadow_side"] in ("UP", "DOWN", "ABSTENERSE") else _shadow_from_forecast(tick["p_up"], tick["ask_up"], tick["ask_down"], 0)
             packed.append({
                 "elapsed": tick["elapsed"],
-                "side": side,
-                "pnl": decide.locked_pnl(side, row["outcome"], tick["ask_up"], tick["ask_down"], learn.fee_cost),
+                "side": shadow,
+                "shadow": shadow,
+                "pnl": decide.locked_pnl(shadow, row["outcome"], tick["ask_up"], tick["ask_down"], learn.fee_cost),
             })
         if packed:
             samples.append({"outcome": row["outcome"], "ticks": packed})
@@ -1843,7 +1877,7 @@ def send_comment_email(name: str, email: str, message: str, created_at: str) -> 
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "5TC/1.08"
+    server_version = "5TC/1.09"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)

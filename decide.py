@@ -82,10 +82,10 @@ def choose_timing(samples: list[dict[str, Any]]) -> dict[str, Any]:
             tick = _tick_near(ticks, bucket)
             if not tick:
                 continue
-            side = tick.get("side") or "ABSTENERSE"
+            side = tick.get("shadow") or tick.get("side") or "ABSTENERSE"
+            if side not in ("UP", "DOWN"):
+                continue
             pnl = tick.get("pnl")
-            if pnl is None:
-                pnl = 0.0 if side == "ABSTENERSE" else None
             if pnl is None:
                 continue
             scores[bucket].append(float(pnl))
@@ -98,7 +98,7 @@ def choose_timing(samples: list[dict[str, Any]]) -> dict[str, Any]:
         return {
             "commitSecond": DEFAULT_COMMIT_S,
             "samples": 0,
-            "reason": "Todavía no hay suficientes ventanas con ticks para cambiar el segundo de decisión. Se espera a 90 s, o a 180 s si faltan datos.",
+            "reason": "Todavía no hay suficientes apuestas en papel con ticks para cambiar el segundo de decisión. Se espera a 90 s, o a 180 s si faltan datos.",
         }
     ranked.sort(key=lambda item: (item[0], item[1], -item[2]), reverse=True)
     best_mean, best_n, best_bucket = ranked[0]

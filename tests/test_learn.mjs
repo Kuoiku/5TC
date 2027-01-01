@@ -46,4 +46,42 @@ assert.equal(stats.gateOpen, false);
 assert.equal(stats.windowsLearned, 30);
 assert.equal(stats.targetWindows, 3000);
 assert.ok(stats.gateReasons.length > 0);
+
+const shadowForecasts = Array.from({ length: 50 }, (_, i) => {
+  const outcome = i % 2 === 0 ? "UP" : "DOWN";
+  return {
+    outcome,
+    p_learned: outcome === "UP" ? 0.92 : 0.08,
+    p_market: outcome === "UP" ? 0.55 : 0.45,
+    ask_up: 0.40,
+    ask_down: 0.40,
+    decision: "ABSTENERSE",
+    shadow_side: outcome,
+  };
+});
+const shadowStats = evaluate(shadowForecasts);
+assert.equal(shadowStats.recommendedN, 50);
+assert.equal(shadowStats.gateOpen, false);
+
+const legacy = evaluate([{
+  outcome: "UP", p_learned: 0.92, p_market: 0.55, ask_up: 0.40, ask_down: 0.62, decision: "ABSTENERSE",
+}]);
+assert.equal(legacy.recommendedN, 1);
+
+const long = Array.from({ length: 3000 }, (_, i) => {
+  const outcome = i % 2 === 0 ? "UP" : "DOWN";
+  return {
+    outcome,
+    p_learned: outcome === "UP" ? 0.93 : 0.07,
+    p_market: outcome === "UP" ? 0.58 : 0.42,
+    ask_up: 0.42,
+    ask_down: 0.42,
+    decision: "ABSTENERSE",
+    shadow_side: outcome,
+  };
+});
+const opened = evaluate(long);
+assert.equal(opened.windowsLearned, 3000);
+assert.ok(opened.recommendedN >= 40);
+assert.equal(opened.gateOpen, true);
 console.log("test_learn.mjs: assertions passed");

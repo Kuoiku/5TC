@@ -1,0 +1,2 @@
+ALTER TABLE window_log ADD COLUMN IF NOT EXISTS shadow_side TEXT;
+ALTER TABLE window_tick ADD COLUMN IF NOT EXISTS shadow_side TEXT;

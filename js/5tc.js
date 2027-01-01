@@ -32,7 +32,13 @@
   const pct = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '—';
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const valid = v => Number.isFinite(v);
-  const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[ch]));
+  const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const safeHttpUrl = value => {
+    try {
+      const parsed = new URL(String(value || ''));
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
+    } catch (_) { return ''; }
+  };
   const cents = v => valid(v) ? (v * 100).toFixed(1).replace(/\.0$/, '') + '¢' : '—';
   const centsTick = v => valid(v) ? (Math.round(v * 1000) / 10).toFixed(1) + '¢' : '—';
 
@@ -570,8 +576,10 @@
     const features = result.features || [];
     $('factorList').innerHTML = features.length
       ? features.map(f => {
-          const cls = f.value > 0.05 ? 'up' : f.value < -0.05 ? 'down' : '';
-          return `<div class="factor-row ${cls}"><span>${escapeHTML(f.name)}</span><b>${f.value > 0 ? '+' : ''}${f.value.toFixed(2)}</b><small>×${f.weight}</small></div>`;
+          const value = Number(f.value);
+          const weight = Number(f.weight);
+          const cls = value > 0.05 ? 'up' : value < -0.05 ? 'down' : '';
+          return `<div class="factor-row ${cls}"><span>${escapeHTML(f.name)}</span><b>${value > 0 ? '+' : ''}${Number.isFinite(value) ? value.toFixed(2) : '—'}</b><small>×${Number.isFinite(weight) ? weight : '—'}</small></div>`;
         }).join('')
       : '<div class="factor-empty">Sin factores vigentes.</div>';
   }
@@ -649,7 +657,10 @@
       $('newsList').innerHTML = articles.map(a => {
         const when = parseTime(a.seendate) || Date.parse(a.published || '') || null;
         const date = when ? new Date(when).toLocaleString('es-CR', {timeZone: 'America/Costa_Rica', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false}) : 'fecha no disponible';
-        return `<article class="news-item"><a href="${escapeHTML(a.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(a.title || 'Titular sin título')}</a><div class="news-meta"><span class="news-tag">${escapeHTML(a.domain || 'fuente externa')}</span><span>DETECTADA ${escapeHTML(date)}</span>${a.sourcecountry ? `<span>${escapeHTML(a.sourcecountry)}</span>` : ''}</div></article>`;
+        const href = safeHttpUrl(a.url);
+        const title = escapeHTML(a.title || 'Titular sin título');
+        const link = href ? `<a href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer">${title}</a>` : `<span>${title}</span>`;
+        return `<article class="news-item">${link}<div class="news-meta"><span class="news-tag">${escapeHTML(a.domain || 'fuente externa')}</span><span>DETECTADA ${escapeHTML(date)}</span>${a.sourcecountry ? `<span>${escapeHTML(a.sourcecountry)}</span>` : ''}</div></article>`;
       }).join('');
       if (!articles.length) {
         $('newsList').innerHTML = '<div class="empty-state">' + escapeHTML(data.note || 'Sin titulares ahora. No se inventan noticias.') + '</div>';
@@ -732,7 +743,8 @@
     $('polyUpBid').textContent = 'BID ' + centsTick(px(p.up?.bid));
     $('polyDownBid').textContent = 'BID ' + centsTick(px(p.down?.bid));
     $('polyLiquidity').textContent = 'Liquidez informada: ' + (valid(Number(p.liquidity)) ? '$' + compact(Number(p.liquidity)) : '—');
-    $('polyLink').href = p.url || 'https://polymarket.com';
+    const marketUrl = safeHttpUrl(p.url);
+    $('polyLink').href = marketUrl && marketUrl.startsWith('https://polymarket.com/') ? marketUrl : 'https://polymarket.com';
     const chain = /chain\.link/i.test((p.resolutionSource || '') + ' ' + (p.description || ''));
     const bookProblem = p.bookError || (p.up?.ask == null || p.down?.ask == null ? 'Libro incompleto: falta ask de UP o DOWN.' : '');
     $('polyNote').textContent = (bookProblem ? bookProblem + ' ' : '')

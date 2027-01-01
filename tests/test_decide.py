@@ -32,6 +32,34 @@ class DecideTests(unittest.TestCase):
         early = decide.choose_timing(samples[:3])
         self.assertEqual(early["commitSecond"], decide.DEFAULT_COMMIT_S)
 
+    def test_abstention_ticks_do_not_collapse_timing_to_zero(self):
+        samples = []
+        for _ in range(12):
+            samples.append({
+                "outcome": "UP",
+                "ticks": [
+                    {"elapsed": 0, "side": "ABSTENERSE", "pnl": 0.0},
+                    {"elapsed": 90, "side": "ABSTENERSE", "pnl": 0.0},
+                    {"elapsed": 180, "side": "ABSTENERSE", "pnl": 0.0},
+                ],
+            })
+        chosen = decide.choose_timing(samples)
+        self.assertEqual(chosen["commitSecond"], decide.DEFAULT_COMMIT_S)
+        self.assertEqual(chosen["samples"], 0)
+
+    def test_timing_scores_shadow_bets_after_the_lock(self):
+        samples = []
+        for _ in range(8):
+            samples.append({
+                "outcome": "UP",
+                "ticks": [
+                    {"elapsed": 90, "side": "ABSTENERSE", "shadow": "DOWN", "pnl": -0.5},
+                    {"elapsed": 150, "side": "ABSTENERSE", "shadow": "UP", "pnl": 0.4},
+                ],
+            })
+        chosen = decide.choose_timing(samples)
+        self.assertEqual(chosen["commitSecond"], 150)
+
     def test_loss_names_misleading_signal_and_abstain_has_zero_pnl(self):
         weights = [0.0, 0.2, 0.0, 0.0]
         feats = [1.0, 1.0, 0.0, 0.5]
