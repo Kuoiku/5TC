@@ -57,6 +57,12 @@ class LiveDesk {
     }
   }
 
+  List<Map<String, dynamic>> resolvedRows() => List<Map<String, dynamic>>.from(_resolved);
+
+  Future<(double?, double?)> prices(int start) async {
+    return (await _liveTwap(start), await _priceToBeat(start));
+  }
+
   Future<void> refresh() async {
     if (kIsWeb) {
       await _fromApi();
@@ -193,6 +199,10 @@ class LiveDesk {
       'twap_side': prefs.getString('$key-twap-side'),
       'cross_side': prefs.getString('$key-cross-side'),
       'p_cross': market,
+      'decision': prefs.getString('$key-side') ?? 'WAIT',
+      'decisionAt': DateTime.fromMillisecondsSinceEpoch((previous + (prefs.getInt('$key-elapsed') ?? 180)) * 1000, isUtc: true).toIso8601String(),
+      'why': 'Post-mortem ${report['verdict']}. Resultado $outcome.',
+      'windowStart': previous,
     });
     await prefs.setBool('$key-resolved', true);
     await prefs.setInt('windows', _resolved.length);

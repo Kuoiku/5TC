@@ -112,7 +112,7 @@ def choose_timing(samples: list[dict[str, Any]]) -> dict[str, Any]:
         return {
             "commitSecond": DEFAULT_COMMIT_S,
             "samples": 0,
-            "reason": "Todavía no hay suficientes apuestas en papel con ticks para cambiar el segundo de decisión. Se espera a 90 s, o a 180 s si faltan datos.",
+            "reason": "Todavía no hay suficientes apuestas en papel con ticks para cambiar el segundo de decisión. No se decide antes de 180 s.",
         }
     ranked.sort(key=lambda item: (item[0], item[1], -item[2]), reverse=True)
     best_mean, best_n, best_bucket = ranked[0]

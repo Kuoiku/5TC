@@ -5,32 +5,47 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class UITests(unittest.TestCase):
-    def test_flutter_desk_keeps_the_approved_surface(self):
-        source = (ROOT / "client/lib/main.dart").read_text(encoding="utf-8")
-        self.assertIn("Política y privacidad", source)
-        self.assertIn("Acepto y entro", source)
-        self.assertIn("policyAccepted", source)
-        self.assertIn("WAIT", source)
-        self.assertIn("Price to beat", source)
-        self.assertIn("Precio en vivo", source)
-        self.assertIn("Learn", source)
-        self.assertIn("Fundamental", source)
-        self.assertIn("Derivados", source)
-        self.assertIn("GDELT", source)
-        self.assertIn("Comentarios", source)
-        self.assertNotIn("TradingView", source)
-        self.assertNotIn("Comprobación Polymarket", source)
-        self.assertNotIn("ABSTENERSE", source)
-        self.assertNotIn("geoblock", source.lower())
+    def test_restored_desk_keeps_v111_panels(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        for needle in (
+            "PRICE TO BEAT",
+            "POLYMARKET",
+            "TRADINGVIEW",
+            "RSI",
+            "MACD",
+            "BOLLINGER",
+            "Fear &amp; Greed",
+            "FUNDING RATE",
+            "OPEN INTEREST",
+            "MARK / INDEX",
+            "CALENDARIO MACRO",
+            "GDELT",
+            "HISTORIAL Y LECCIONES",
+            "MODELO APRENDIDO",
+            "Política y privacidad",
+            "Acepto y entro",
+            "LEARN",
+            "Comprobación Polymarket",
+            "$0.01 por cada $1",
+        ):
+            self.assertIn(needle, html)
+        self.assertIn("price-pair", html)
+        self.assertNotIn("client/build/web", html)
 
-    def test_public_decision_hides_internal_panels(self):
-        source = (ROOT / "client/lib/main.dart").read_text(encoding="utf-8")
-        self.assertNotIn("MODELO APRENDIDO", source)
-        self.assertNotIn("paperSummary", source)
-        self.assertIn("reading == 'WAIT' ? null", source)
+    def test_missing_values_are_labeled(self):
+        script = (ROOT / "js/5tc.js").read_text(encoding="utf-8")
+        self.assertIn("sin dato", script)
+        self.assertIn("No se decide antes de 3:00", script)
+        self.assertIn("paintCache", script)
+        self.assertNotIn("0.05 × p", script)
+
+    def test_model_stays_off_static_serving(self):
+        server = (ROOT / "server.py").read_text(encoding="utf-8")
+        self.assertIn('if any(part in ("model", "docs")', server)
+        self.assertNotIn("client\" / \"build\" / \"web", server)
 
     def test_version_file(self):
-        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.0")
+        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.1")
 
 
 if __name__ == "__main__":

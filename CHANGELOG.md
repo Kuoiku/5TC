@@ -1,6 +1,16 @@
 # 5TC — CHANGELOG
 
+## v2.1 — 2027-01-01
+
+- Vuelve la mesa de v1.11 en la web, el APK y el EXE: mismos paneles, indicadores, gráfico y colores.
+- LEARN explica cada dato visible, con fuente, lectura y ejemplo.
+- La primera pintura usa el último valor guardado. Si falta un dato, la casilla dice sin dato.
+- Se mantienen la decisión desde el minuto 3, el modelo TWAP, las medidas en sombra, el libro desde el minuto 3, los post-mortems, el aprendizaje y la puerta pública cerrada.
+- Política y privacidad se sigue aceptando una vez en cada aparato.
+- La comisión de la cuenta interna sigue en $0.01 por cada $1.
+
 ## v2.0 — 2027-01-01
+
 
 - La mesa pasa a Flutter, con una sola base para la web, Android y Windows. El diseño es el aprobado: azul marino, sin amarillo, Inter e IBM Plex Mono.
 - La decisión pública es un solo bloque UP, DOWN o WAIT. No se decide antes de los 180 s. Al cerrar la ventana la lectura vuelve a WAIT.

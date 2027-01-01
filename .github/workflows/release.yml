@@ -3,7 +3,7 @@ name: Release 5TC
 on:
   push:
     tags:
-      - "v2.0"
+      - "v2.1"
   workflow_dispatch:
 
 permissions:
@@ -23,8 +23,9 @@ jobs:
           flutter-version: "3.50.4"
           channel: stable
       - name: Build APK
-        working-directory: client
         run: |
+          node scripts/sync-desk-assets.mjs
+          cd client
           flutter pub get
           flutter build apk --release
       - uses: actions/upload-artifact@v4
@@ -41,17 +42,18 @@ jobs:
           flutter-version: "3.50.4"
           channel: stable
       - name: Build Windows
-        working-directory: client
         run: |
+          node scripts/sync-desk-assets.mjs
+          cd client
           flutter pub get
           flutter build windows --release
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.0.zip
+        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.1.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: 5TC-windows-v2.0.zip
+          path: 5TC-windows-v2.1.zip
 
   release:
     needs: [android, windows]
@@ -64,15 +66,15 @@ jobs:
         with:
           name: windows
       - name: Rename APK
-        run: mv app-release.apk 5TC-android-v2.0.apk
+        run: mv app-release.apk 5TC-android-v2.1.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0
-          name: 5TC v2.0
+          tag_name: v2.1
+          name: 5TC v2.1
           files: |
-            5TC-android-v2.0.apk
-            5TC-windows-v2.0.zip
+            5TC-android-v2.1.apk
+            5TC-windows-v2.1.zip
           body: |
-            5TC v2.0. Descarga el APK para Android o el ZIP para Windows.
+            5TC v2.1. Vuelve la mesa de v1.11. Descarga el APK para Android o el ZIP para Windows.
             En Android hay que permitir instalar apps de origen desconocido.
-            En Windows, SmartScreen puede avisar porque el ejecutable no está firmado: Más información, luego Ejecutar de todas formas.
+            En Windows hace falta Microsoft Edge WebView2. SmartScreen puede avisar porque el ejecutable no está firmado: Más información, luego Ejecutar de todas formas.

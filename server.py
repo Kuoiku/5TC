@@ -71,7 +71,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "2.0"
+APP_VERSION = "2.1"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -2405,18 +2405,6 @@ class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         # No se exponen archivos internos, bases de datos ni secretos.
         translated = Path(super().translate_path(path)).resolve()
-        web = (ROOT / "client" / "build" / "web").resolve()
-        clean = urllib.parse.urlparse(path).path
-        if web.is_dir() and (clean in ("", "/") or not (ROOT / clean.lstrip("/")).exists()):
-            candidate = (web / clean.lstrip("/")).resolve()
-            try:
-                candidate.relative_to(web)
-            except ValueError:
-                return str(ROOT / "__blocked__")
-            if candidate.is_dir():
-                candidate = candidate / "index.html"
-            if candidate.is_file():
-                return str(candidate)
         try:
             translated.relative_to(ROOT)
         except ValueError:

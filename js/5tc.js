@@ -19,17 +19,19 @@
     polyBusy: null, polyBusyStart: 0, clobKey: ''
   };
   state.flow = FiveTC.createFlowWindow(300000);
+  const remember = (key, value) => { try { localStorage.setItem('5tc-' + key, JSON.stringify({at: Date.now(), value})); } catch (_) {} };
+  const recall = key => { try { const raw = localStorage.getItem('5tc-' + key); return raw ? JSON.parse(raw).value : null; } catch (_) { return null; } };
   const BINANCE_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
-  const money = (v, digits = 2) => Number.isFinite(v) ? '$' + v.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits}) : '—';
+  const money = (v, digits = 2) => Number.isFinite(v) ? '$' + v.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits}) : 'sin dato';
   const compact = v => {
-    if (!Number.isFinite(v)) return '—';
+    if (!Number.isFinite(v)) return 'sin dato';
     const a = Math.abs(v);
     if (a >= 1e9) return (v / 1e9).toFixed(2) + 'B';
     if (a >= 1e6) return (v / 1e6).toFixed(2) + 'M';
     if (a >= 1e3) return (v / 1e3).toFixed(2) + 'K';
     return v.toFixed(2);
   };
-  const pct = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '—';
+  const pct = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : 'sin dato';
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const valid = v => Number.isFinite(v);
   const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -39,8 +41,8 @@
       return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
     } catch (_) { return ''; }
   };
-  const cents = v => valid(v) ? (v * 100).toFixed(1).replace(/\.0$/, '') + '¢' : '—';
-  const centsTick = v => valid(v) ? (Math.round(v * 1000) / 10).toFixed(1) + '¢' : '—';
+  const cents = v => valid(v) ? (v * 100).toFixed(1).replace(/\.0$/, '') + '¢' : 'sin dato';
+  const centsTick = v => valid(v) ? (Math.round(v * 1000) / 10).toFixed(1) + '¢' : 'sin dato';
 
   async function fetchWithTimeout(url, timeout = 9000) {
     const ctl = new AbortController();
@@ -135,6 +137,7 @@
       oi: Number(oi.openInterest), prevOi: previous ? previous.oi : null, at: Date.now(), stale: !!ctx.stale
     };
     state.futuresAt = Date.now();
+    remember('futures', ctx);
     renderFundamentals();
   }
   async function loadFear() {
@@ -142,6 +145,7 @@
     const r = d?.data?.[0];
     if (!r || !Number.isFinite(Number(r.value))) throw new Error('Sentiment unavailable');
     state.fear = {value: Number(r.value), label: r.value_classification || 'N/A', timestamp: Number(r.timestamp) * 1000};
+    remember('fear', state.fear);
     renderFundamentals();
   }
   async function syncServerClock() {
@@ -380,7 +384,7 @@
   function renderTicker() {
     const polyPrice = state.twap && Number(state.twap.livePrice);
     if (Number.isFinite(polyPrice)) $('btcPrice').textContent = money(polyPrice, 2);
-    else $('btcPrice').textContent = '—';
+    else $('btcPrice').textContent = 'sin dato';
     const price = state.price;
     if (Number.isFinite(price)) $('chartLast').textContent = money(price, 2);
     if (state.ticker) {
@@ -397,7 +401,7 @@
       $('rangeLow').textContent = money(Number(state.ticker.lowPrice), 0);
       $('rangeHigh').textContent = money(Number(state.ticker.highPrice), 0);
     }
-    $('priceUpdated').textContent = state.priceAt ? new Date(state.priceAt).toLocaleTimeString('es-CR', {timeZone: 'America/Costa_Rica', hour12: false}) + ' CST' : '—';
+    $('priceUpdated').textContent = state.priceAt ? new Date(state.priceAt).toLocaleTimeString('es-CR', {timeZone: 'America/Costa_Rica', hour12: false}) + ' CST' : 'sin dato';
     renderConnection();
   }
 
@@ -482,7 +486,7 @@
     const five = FiveTC.closedRows(state.rows['5m'] || [], 300, nowSec);
     const blanks = ['rsiValue', 'volumeValue', 'volumeNow', 'volumeAvg', 'macdValue', 'bbValue', 'bbUpper', 'bbLower', 'atrValue', 'atrPct', 'adxValue', 'vwapSide', 'vwapValue', 'vwapDistance', 'emaSignal', 'ema9', 'ema21', 'ema50'];
     if (one.length < 30 || five.length < 30) {
-      blanks.forEach(id => { const el = $(id); if (el) el.textContent = '—'; });
+      blanks.forEach(id => { const el = $(id); if (el) el.textContent = 'sin dato'; });
       return;
     }
     const c1 = one.map(r => r[4]), c5 = five.map(r => r[4]);
@@ -496,39 +500,39 @@
     const volNow = five.length ? five[five.length - 1][5] : null;
     const prior = five.slice(-21, -1);
     const volAvg = prior.length ? prior.reduce((s, r) => s + (r[5] || 0), 0) / prior.length : null;
-    $('rsiValue').textContent = valid(rv) ? rv.toFixed(2) : '—';
+    $('rsiValue').textContent = valid(rv) ? rv.toFixed(2) : 'sin dato';
     $('rsiValue').style.color = valid(rv) && rv >= 55 ? 'var(--green)' : valid(rv) && rv <= 45 ? 'var(--red)' : '';
     $('rsiHint').textContent = !valid(rv) ? '50 = neutro' : rv >= 55 ? 'apoya UP · no es reversión' : rv <= 45 ? 'apoya DOWN · no es reversión' : 'neutro en este modelo';
     drawLine($('rsiCanvas'), rsiArr.slice(-65), {min: 0, max: 100, guides: [30, 50, 70], color: '#55dcae', fill: 'rgba(50,190,149,.12)'});
-    $('volumeValue').textContent = valid(volNow) ? compact(volNow) : '—';
-    $('volumeNow').textContent = valid(volNow) ? compact(volNow) : '—';
-    $('volumeAvg').textContent = valid(volAvg) ? compact(volAvg) : '—';
+    $('volumeValue').textContent = valid(volNow) ? compact(volNow) : 'sin dato';
+    $('volumeNow').textContent = valid(volNow) ? compact(volNow) : 'sin dato';
+    $('volumeAvg').textContent = valid(volAvg) ? compact(volAvg) : 'sin dato';
     drawVolume($('volumeCanvas'), five);
-    $('macdValue').textContent = valid(mh) ? (mh > 0 ? '+' : '') + mh.toFixed(2) : '—';
+    $('macdValue').textContent = valid(mh) ? (mh > 0 ? '+' : '') + mh.toFixed(2) : 'sin dato';
     $('macdValue').style.color = valid(mh) && mh > 0 ? 'var(--green)' : valid(mh) && mh < 0 ? 'var(--red)' : '';
-    $('macdSignal').textContent = 'Línea ' + (valid(ml) ? ml.toFixed(2) : '—');
+    $('macdSignal').textContent = 'Línea ' + (valid(ml) ? ml.toFixed(2) : 'sin dato');
     drawMacd($('macdCanvas'), mac.hist, mac.line, mac.signal);
     const bbPos = valid(price) && valid(bu) && valid(bl) && bu !== bl ? (price - bl) / (bu - bl) * 100 : null;
-    $('bbValue').textContent = valid(bbPos) ? bbPos.toFixed(0) + '%' : '—';
-    $('bbUpper').textContent = valid(bu) ? money(bu, 0) : '—';
-    $('bbLower').textContent = valid(bl) ? money(bl, 0) : '—';
+    $('bbValue').textContent = valid(bbPos) ? bbPos.toFixed(0) + '%' : 'sin dato';
+    $('bbUpper').textContent = valid(bu) ? money(bu, 0) : 'sin dato';
+    $('bbLower').textContent = valid(bl) ? money(bl, 0) : 'sin dato';
     drawBands($('bbCanvas'), c1.slice(-52), bb.upper.slice(-52), bb.lower.slice(-52));
-    $('atrValue').textContent = valid(atr5) ? money(atr5, 0) : '—';
+    $('atrValue').textContent = valid(atr5) ? money(atr5, 0) : 'sin dato';
     const atrPct = valid(atr5) && valid(price) ? atr5 / price * 100 : null;
-    $('atrPct').textContent = valid(atrPct) ? atrPct.toFixed(3) + '%' : '—';
-    $('volatilityRegime').textContent = valid(atrPct) ? (atrPct > .22 ? 'ALTA' : atrPct < .08 ? 'BAJA' : 'NORMAL') : '—';
-    $('adxValue').textContent = valid(adxV) ? adxV.toFixed(1) : '—';
+    $('atrPct').textContent = valid(atrPct) ? atrPct.toFixed(3) + '%' : 'sin dato';
+    $('volatilityRegime').textContent = valid(atrPct) ? (atrPct > .22 ? 'ALTA' : atrPct < .08 ? 'BAJA' : 'NORMAL') : 'sin dato';
+    $('adxValue').textContent = valid(adxV) ? adxV.toFixed(1) : 'sin dato';
     $('adxFill').style.width = valid(adxV) ? clamp(adxV, 0, 50) * 2 + '%' : '0%';
-    $('diPlus').textContent = '+DI ' + (valid(diP) ? diP.toFixed(1) : '—');
-    $('diMinus').textContent = '−DI ' + (valid(diM) ? diM.toFixed(1) : '—');
-    $('vwapSide').textContent = valid(price) && valid(vwapV) ? (price >= vwapV ? 'ABOVE' : 'BELOW') : '—';
+    $('diPlus').textContent = '+DI ' + (valid(diP) ? diP.toFixed(1) : 'sin dato');
+    $('diMinus').textContent = '−DI ' + (valid(diM) ? diM.toFixed(1) : 'sin dato');
+    $('vwapSide').textContent = valid(price) && valid(vwapV) ? (price >= vwapV ? 'ABOVE' : 'BELOW') : 'sin dato';
     $('vwapSide').style.color = valid(price) && valid(vwapV) ? (price >= vwapV ? 'var(--green)' : 'var(--red)') : '';
-    $('vwapValue').textContent = valid(vwapV) ? money(vwapV, 0) : '—';
-    $('vwapDistance').textContent = valid(vwapV) && valid(price) ? pct((price / vwapV - 1) * 100) : '—';
-    $('emaSignal').textContent = valid(e9) && valid(e21) ? (e9 > e21 ? 'BULLISH' : 'BEARISH') : '—';
-    $('ema9').textContent = valid(e9) ? money(e9, 0) : '—';
-    $('ema21').textContent = valid(e21) ? money(e21, 0) : '—';
-    $('ema50').textContent = valid(e50) ? money(e50, 0) : '—';
+    $('vwapValue').textContent = valid(vwapV) ? money(vwapV, 0) : 'sin dato';
+    $('vwapDistance').textContent = valid(vwapV) && valid(price) ? pct((price / vwapV - 1) * 100) : 'sin dato';
+    $('emaSignal').textContent = valid(e9) && valid(e21) ? (e9 > e21 ? 'BULLISH' : 'BEARISH') : 'sin dato';
+    $('ema9').textContent = valid(e9) ? money(e9, 0) : 'sin dato';
+    $('ema21').textContent = valid(e21) ? money(e21, 0) : 'sin dato';
+    $('ema50').textContent = valid(e50) ? money(e50, 0) : 'sin dato';
     const c15 = FiveTC.closedRows(state.rows['15m'] || [], 900, nowSec).map(r => r[4]);
     const t15 = c15.length >= 30 && valid(ema(c15, 9).at(-1)) && valid(ema(c15, 21).at(-1)) ? Math.sign(ema(c15, 9).at(-1) - ema(c15, 21).at(-1)) : 0;
     $('trend15m').textContent = '15m ' + (t15 > 0 ? 'UP' : t15 < 0 ? 'DOWN' : 'FLAT');
@@ -569,17 +573,17 @@
       : direction === 'UP' ? 'SESGO ALCISTA' : direction === 'DOWN' ? 'SESGO BAJISTA' : 'SIN VENTAJA CLARA';
     $('signalCore').className = 'signal-core ' + direction.toLowerCase() + (result.blocked ? ' blocked' : '');
     const score = result.score;
-    $('signalScore').textContent = valid(score) ? (score > 0 ? '+' : '') + score.toFixed(0) + ' / 100' : '— / 100';
+    $('signalScore').textContent = valid(score) ? (score > 0 ? '+' : '') + score.toFixed(0) + ' / 100' : 'sin dato / 100';
     $('scoreFill').style.width = valid(score) ? Math.min(100, Math.abs(score)) + '%' : '0%';
     $('signalReason').textContent = result.reason || '';
-    $('signalTime').textContent = result.status || '—';
+    $('signalTime').textContent = result.status || 'sin dato';
     const features = result.features || [];
     $('factorList').innerHTML = features.length
       ? features.map(f => {
           const value = Number(f.value);
           const weight = Number(f.weight);
           const cls = value > 0.05 ? 'up' : value < -0.05 ? 'down' : '';
-          return `<div class="factor-row ${cls}"><span>${escapeHTML(f.name)}</span><b>${value > 0 ? '+' : ''}${Number.isFinite(value) ? value.toFixed(2) : '—'}</b><small>×${Number.isFinite(weight) ? weight : '—'}</small></div>`;
+          return `<div class="factor-row ${cls}"><span>${escapeHTML(f.name)}</span><b>${value > 0 ? '+' : ''}${Number.isFinite(value) ? value.toFixed(2) : 'sin dato'}</b><small>×${Number.isFinite(weight) ? weight : 'sin dato'}</small></div>`;
         }).join('')
       : '<div class="factor-empty">Sin factores vigentes.</div>';
   }
@@ -588,17 +592,17 @@
     const t = state.ticker, price = state.price;
     if (t && valid(price)) {
       const lo = Number(t.lowPrice), hi = Number(t.highPrice), pos = hi > lo ? clamp((price - lo) / (hi - lo) * 100, 0, 100) : null;
-      $('rangePosition').textContent = valid(pos) ? pos.toFixed(1) + '%' : '—';
+      $('rangePosition').textContent = valid(pos) ? pos.toFixed(1) + '%' : 'sin dato';
       $('rangeMarker').style.left = valid(pos) ? pos + '%' : '50%';
     }
     pruneTrades();
     const flow = state.flow.snapshot(Date.now());
     const bookAgeOk = state.depthAt && Date.now() - state.depthAt < 45000;
     const bookInfo = FiveTC.bookUnit(bookAgeOk ? state.book : null);
-    $('buyFlow').textContent = flow.total > 0 ? compact(flow.buy) : '—';
-    $('sellFlow').textContent = flow.total > 0 ? compact(flow.sell) : '—';
+    $('buyFlow').textContent = flow.total > 0 ? compact(flow.buy) : 'sin dato';
+    $('sellFlow').textContent = flow.total > 0 ? compact(flow.sell) : 'sin dato';
     const imb = bookAgeOk ? state.book?.imbalance : null;
-    $('bookImbalance').textContent = valid(imb) ? (imb > 0 ? '+' : '') + (imb * 100).toFixed(1) + '%' : '—';
+    $('bookImbalance').textContent = valid(imb) ? (imb > 0 ? '+' : '') + (imb * 100).toFixed(1) + '%' : 'sin dato';
     $('bookImbalance').style.color = valid(imb) ? (imb > 0 ? 'var(--green)' : 'var(--red)') : '';
     $('flowNote').textContent = 'Binance Spot, no es el libro de Polymarket. '
       + (flow.votes ? 'El flujo vota.' : 'El flujo no vota: notional bajo el mínimo o cinta vacía.')
@@ -614,15 +618,15 @@
     }
     if (state.futures) {
       const f = state.futures;
-      $('fundingValue').textContent = valid(f.funding) ? (f.funding * 100).toFixed(4) + '%' : '—';
+      $('fundingValue').textContent = valid(f.funding) ? (f.funding * 100).toFixed(4) + '%' : 'sin dato';
       $('fundingValue').style.color = valid(f.funding) ? (f.funding > 0 ? 'var(--amber)' : 'var(--green)') : '';
       $('fundingLabel').textContent = 'Contexto lento · no entra en el score';
-      $('oiValue').textContent = valid(f.oi) ? compact(f.oi) + ' BTC' : '—';
+      $('oiValue').textContent = valid(f.oi) ? compact(f.oi) + ' BTC' : 'sin dato';
       if (valid(f.prevOi) && f.prevOi > 0 && valid(f.oi)) $('oiChange').textContent = 'Δ ' + pct((f.oi / f.prevOi - 1) * 100) + ' · no es dirección';
       else $('oiChange').textContent = 'Nivel, no dirección';
       const indexBasis = valid(f.mark) && valid(f.index) && f.index > 0 ? (f.mark / f.index - 1) * 100 : null;
       const spotBasis = valid(f.mark) && valid(state.price) && state.price > 0 ? (f.mark / state.price - 1) * 100 : null;
-      $('basisValue').textContent = valid(indexBasis) ? pct(indexBasis) : '—';
+      $('basisValue').textContent = valid(indexBasis) ? pct(indexBasis) : 'sin dato';
       $('basisValue').style.color = valid(indexBasis) ? (indexBasis > 0 ? 'var(--green)' : 'var(--red)') : '';
       $('basisLabel').textContent = 'Mark/index' + (valid(spotBasis) ? ' · vs spot ' + pct(spotBasis) : '') + ' · no es Chainlink';
       $('fundamentalUpdated').textContent = (f.stale ? 'Último dato válido ' : 'Actualizado ') + new Date(f.at).toLocaleTimeString('es-CR', {hour12: false});
@@ -681,7 +685,7 @@
       const events = data.events || [];
       $('macroStatus').textContent = data.source ? (data.stale || data.backoff ? 'ÚLTIMO VÁLIDO' : 'XOOMAR') : 'SIN FUENTE';
       $('macroList').innerHTML = events.length ? events.slice(0, 8).map(ev => {
-        const when = ev.scheduledAt ? new Date(ev.scheduledAt).toLocaleString('es-CR', {timeZone: 'America/Costa_Rica', hour12: false}) : '—';
+        const when = ev.scheduledAt ? new Date(ev.scheduledAt).toLocaleString('es-CR', {timeZone: 'America/Costa_Rica', hour12: false}) : 'sin dato';
         const figure = ev.actual ? 'actual ' + ev.actual : (ev.previous ? 'previo ' + ev.previous : 'sin cifra todavía');
         return `<div class="macro-item"><b>${escapeHTML(ev.name)}</b><small>${escapeHTML(when)} · ${escapeHTML(ev.importance || '')} · ${escapeHTML(figure)}</small></div>`;
       }).join('') : '<div class="empty-state">' + escapeHTML(data.note || 'Sin eventos. No se inventa un calendario.') + '</div>';
@@ -725,12 +729,12 @@
   }
   function renderPolymarket() {
     const p = state.polymarket;
-    const slug = (p && p.slug) || FiveTC.polymarketSlug(marketNowMs()) || '—';
+    const slug = (p && p.slug) || FiveTC.polymarketSlug(marketNowMs()) || 'sin dato';
     $('polySlug').textContent = slug + (state.clockSynced ? ' · inicio Unix, múltiplo de 300s' : ' · reloj local, el slug puede desalinearse');
     if (!p || p.error || !p.found) {
       $('polyTitle').textContent = 'Mercado no disponible para esta ventana.';
-      $('polyUp').textContent = '—'; $('polyDown').textContent = '—';
-      $('polyUpBid').textContent = 'BID —'; $('polyDownBid').textContent = 'BID —';
+      $('polyUp').textContent = 'sin dato'; $('polyDown').textContent = 'sin dato';
+      $('polyUpBid').textContent = 'BID sin dato'; $('polyDownBid').textContent = 'BID sin dato';
       $('polyLiquidity').textContent = 'Sin datos del mercado';
       $('polyLink').href = 'https://polymarket.com';
       $('polyNote').textContent = 'Sin libro no hay precio ejecutable. El análisis de Binance sigue separado y no autoriza una orden.';
@@ -742,7 +746,7 @@
     $('polyDown').textContent = centsTick(px(p.down?.ask));
     $('polyUpBid').textContent = 'BID ' + centsTick(px(p.up?.bid));
     $('polyDownBid').textContent = 'BID ' + centsTick(px(p.down?.bid));
-    $('polyLiquidity').textContent = 'Liquidez informada: ' + (valid(Number(p.liquidity)) ? '$' + compact(Number(p.liquidity)) : '—');
+    $('polyLiquidity').textContent = 'Liquidez informada: ' + (valid(Number(p.liquidity)) ? '$' + compact(Number(p.liquidity)) : 'sin dato');
     const marketUrl = safeHttpUrl(p.url);
     $('polyLink').href = marketUrl && marketUrl.startsWith('https://polymarket.com/') ? marketUrl : 'https://polymarket.com';
     const chain = /chain\.link/i.test((p.resolutionSource || '') + ' ' + (p.description || ''));
@@ -805,42 +809,42 @@
     $('decisionAction').className = 'decision-action ' + (action === 'UP' ? 'up' : action === 'DOWN' ? 'down' : 'abstain');
     if ($('decisionLock')) {
       $('decisionLock').textContent = locked
-        ? 'Bloqueada · ' + (board.decisionAt || '') + ' · confianza ' + (valid(board.confidence) ? (board.confidence * 100).toFixed(1) + '%' : '—') + ' · ask UP ' + centsTick(board.askUp) + ' · ask DOWN ' + centsTick(board.askDown) + ' · price to beat ' + (valid(board.priceToBeat) ? money(board.priceToBeat, 2) : '—') + ' · precio ' + (valid(board.livePrice) ? money(board.livePrice, 2) : '—') + '. No cambia.'
-        : 'Pendiente. El modelo puede esperar hasta ' + ((board && board.commitSecond) || 90) + ' s y debe bloquear antes de 3:00. Van ' + Math.max(0, Math.floor((marketNowMs() / 1000) - Math.floor(marketNowMs() / 300000) * 300)) + ' s.';
+        ? 'Bloqueada · ' + (board.decisionAt || '') + ' · confianza ' + (valid(board.confidence) ? (board.confidence * 100).toFixed(1) + '%' : 'sin dato') + ' · ask UP ' + centsTick(board.askUp) + ' · ask DOWN ' + centsTick(board.askDown) + ' · price to beat ' + (valid(board.priceToBeat) ? money(board.priceToBeat, 2) : 'sin dato') + ' · precio ' + (valid(board.livePrice) ? money(board.livePrice, 2) : 'sin dato') + '. No cambia.'
+        : 'Pendiente. No se decide antes de 3:00. Van ' + Math.max(0, Math.floor((marketNowMs() / 1000) - Math.floor(marketNowMs() / 300000) * 300)) + ' s. Desde 3:00 se bloquea una sola decisión y ya no cambia.';
     }
     $('decisionEv').textContent = valid(model.pUp)
       ? 'P(UP) experimental: ' + (model.pUp * 100).toFixed(1) + '% · P(DOWN): ' + ((1 - model.pUp) * 100).toFixed(1) + '%. Barrera ' + (model.official ? 'oficial Gamma / Chainlink TWAP' : 'todavía no oficial') + '. Precio actual: TWAP Chainlink público de Polymarket. ' + (learnedReady ? 'El modelo aprendido superó el umbral en papel; esta pantalla no envía órdenes.' : 'Sin ventaja estadística tras comisión; ABSTENERSE.')
       : 'Probabilidad no disponible: se necesita precio, barrera y volatilidad.';
     const lines = evaluation.blockers.concat([
       'Candidata matemática: ' + evaluation.candidate,
-      'Ventaja UP: ' + (valid(evaluation.edgeUp) ? (evaluation.edgeUp * 100).toFixed(2) + ' pp' : '—'),
-      'Ventaja DOWN: ' + (valid(evaluation.edgeDown) ? (evaluation.edgeDown * 100).toFixed(2) + ' pp' : '—'),
-      'Coste DOWN: ' + (valid(evaluation.costDown) ? centsTick(evaluation.costDown) : '—')
+      'Ventaja UP: ' + (valid(evaluation.edgeUp) ? (evaluation.edgeUp * 100).toFixed(2) + ' pp' : 'sin dato'),
+      'Ventaja DOWN: ' + (valid(evaluation.edgeDown) ? (evaluation.edgeDown * 100).toFixed(2) + ' pp' : 'sin dato'),
+      'Coste DOWN: ' + (valid(evaluation.costDown) ? centsTick(evaluation.costDown) : 'sin dato')
     ]);
     $('decisionReasons').innerHTML = lines.slice(0, 7).map(r => `<li>${escapeHTML(r)}</li>`).join('');
     const micro = FiveTC.marketMicro(poly);
     const up = micro.up, down = micro.down;
     $('polyMid').textContent = centsTick(up.mid);
-    $('polySpread').textContent = valid(up.spread) ? (up.spread * 100).toFixed(1) + '¢' : '—';
-    $('polyAskSize').textContent = (valid(up.askSize) ? compact(up.askSize) : '—') + ' / DOWN ' + (valid(down.askSize) ? compact(down.askSize) : '—');
-    $('polyFee').textContent = 'Comisión taker estimada: 0.05 × p × (1−p). A 50¢ el coste es 51.25¢. Maker no paga.';
-    $('polyCost').textContent = valid(evaluation.costUp) ? centsTick(evaluation.costUp) + ' UP · ' + (valid(evaluation.costDown) ? centsTick(evaluation.costDown) : '—') + ' DOWN' : '—';
+    $('polySpread').textContent = valid(up.spread) ? (up.spread * 100).toFixed(1) + '¢' : 'sin dato';
+    $('polyAskSize').textContent = (valid(up.askSize) ? compact(up.askSize) : 'sin dato') + ' / DOWN ' + (valid(down.askSize) ? compact(down.askSize) : 'sin dato');
+    $('polyFee').textContent = 'Comisión: $0.01 por cada $1. A 50¢ el coste de referencia es 51¢. La mesa no envía órdenes.';
+    $('polyCost').textContent = valid(evaluation.costUp) ? centsTick(evaluation.costUp) + ' UP · ' + (valid(evaluation.costDown) ? centsTick(evaluation.costDown) : 'sin dato') + ' DOWN' : 'sin dato';
     $('strikeLabel').textContent = model.official ? 'BARRERA OFICIAL' : 'BARRERA ESTIMADA';
     $('heroStrikeLabel').textContent = model.official ? 'PRICE TO BEAT · OFICIAL' : 'PRICE TO BEAT · ESTIMADA';
     $('heroStrikeSource').textContent = model.official ? 'Gamma · TWAP Chainlink de resolución' : 'Estimada con Binance · no es la barrera oficial';
-    $('heroStrikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : '—';
+    $('heroStrikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : 'sin dato';
     const check = state.twap && state.twap.priceCheck;
     if ($('priceCheck')) {
       const ok = !!(check && check.priceToBeatMatch && check.liveMatch);
       $('priceCheck').className = 'price-check ' + (ok ? 'ok' : 'bad');
       $('priceCheck').textContent = check
-        ? 'Comprobación Polymarket · price to beat ' + (check.priceToBeatShown || '—') + ' vs ' + (check.priceToBeatPoly || '—') + (check.priceToBeatMatch ? ' · coincide' : ' · no coincide') + ' · precio actual ' + (check.liveShown || '—') + ' vs ' + (check.livePoly || '—') + (check.liveMatch ? ' · coincide' : ' · no coincide')
+        ? 'Comprobación Polymarket · price to beat ' + (check.priceToBeatShown || 'sin dato') + ' vs ' + (check.priceToBeatPoly || 'sin dato') + (check.priceToBeatMatch ? ' · coincide' : ' · no coincide') + ' · precio actual ' + (check.liveShown || 'sin dato') + ' vs ' + (check.livePoly || 'sin dato') + (check.liveMatch ? ' · coincide' : ' · no coincide')
         : 'Comprobación Polymarket: esperando price to beat y precio actual.';
     }
     $('distanceLabel').textContent = 'TWAP POLY − BARRERA';
-    $('strikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : '—';
-    $('strikeDistance').textContent = valid(model.distance) ? (model.distance >= 0 ? '+' : '') + money(model.distance, 2) : '—';
-    $('probabilityValue').textContent = valid(model.pUp) ? (model.pUp * 100).toFixed(1) + '%' : '—';
+    $('strikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : 'sin dato';
+    $('strikeDistance').textContent = valid(model.distance) ? (model.distance >= 0 ? '+' : '') + money(model.distance, 2) : 'sin dato';
+    $('probabilityValue').textContent = valid(model.pUp) ? (model.pUp * 100).toFixed(1) + '%' : 'sin dato';
     const banner = $('geoBanner');
     if (banner) {
       if (state.geoblock && state.geoblock.blocked) {
@@ -862,12 +866,12 @@
     const badge = $('windowCountBadge');
     if (badge) {
       const n = Number(p.recorded);
-      badge.textContent = Number.isFinite(n) ? String(n) : '—';
+      badge.textContent = Number.isFinite(n) ? String(n) : 'sin dato';
       badge.title = 'Ventanas recolectadas';
     }
-    const hit = p.directionN ? (p.directionHits / p.directionN * 100).toFixed(1) + '%' : '—';
-    const brier = valid(p.brier) ? p.brier.toFixed(3) : '—';
-    const pnl = valid(p.paperPnlPerShare) ? p.paperPnlPerShare.toFixed(3) : '—';
+    const hit = p.directionN ? (p.directionHits / p.directionN * 100).toFixed(1) + '%' : 'sin dato';
+    const brier = valid(p.brier) ? p.brier.toFixed(3) : 'sin dato';
+    const pnl = valid(p.paperPnlPerShare) ? p.paperPnlPerShare.toFixed(3) : 'sin dato';
     const cron = p.lastCronAt ? ' · registro automático ' + p.lastCronAt : '';
     box.textContent = 'Papel · resueltas ' + (p.resolved || 0) + ' / ' + (p.targetWindows || 2000) + ' · acierto ' + hit + ' · Brier ' + brier + ' · P&L/acción tras ask y comisión ' + pnl + cron + ' · ' + (p.note || '');
     const buckets = $('paperBuckets');
@@ -882,21 +886,21 @@
     if ($('modelHit')) {
       $('modelHit').textContent = valid(model.recommendedHitRate)
         ? (model.recommendedHitRate * 100).toFixed(1) + '% · n=' + (model.recommendedN || 0)
-        : '— · n=0';
+        : 'sin dato · n=0';
     }
-    if ($('modelCover')) $('modelCover').textContent = valid(model.coverage) ? (model.coverage * 100).toFixed(1) + '%' : '—';
+    if ($('modelCover')) $('modelCover').textContent = valid(model.coverage) ? (model.coverage * 100).toFixed(1) + '%' : 'sin dato';
     if ($('modelPnl')) {
-      const mine = valid(model.pnlAfterFees) ? model.pnlAfterFees.toFixed(3) : '—';
-      const theirs = valid(model.marketPnlAfterFees) ? model.marketPnlAfterFees.toFixed(3) : '—';
+      const mine = valid(model.pnlAfterFees) ? model.pnlAfterFees.toFixed(3) : 'sin dato';
+      const theirs = valid(model.marketPnlAfterFees) ? model.marketPnlAfterFees.toFixed(3) : 'sin dato';
       $('modelPnl').textContent = mine + ' / ' + theirs;
     }
     if ($('modelInterval')) {
       const hitCi = valid(model.recommendedHitLow) && valid(model.recommendedHitHigh)
         ? 'acierto IC95 ' + (model.recommendedHitLow * 100).toFixed(1) + '–' + (model.recommendedHitHigh * 100).toFixed(1) + '%'
-        : 'acierto IC95 —';
+        : 'acierto IC95 sin dato';
       const pnlCi = valid(model.pnlLow) && valid(model.pnlHigh)
         ? 'P&L medio IC95 ' + model.pnlLow.toFixed(3) + '–' + model.pnlHigh.toFixed(3)
-        : 'P&L medio IC95 —';
+        : 'P&L medio IC95 sin dato';
       const edge = valid(model.edgeMin) ? 'margen exigido ' + (model.edgeMin * 100).toFixed(1) + ' pp' : '';
       $('modelInterval').textContent = hitCi + ' · ' + pnlCi + (edge ? ' · ' + edge : '') + ' · n recomendadas ' + (model.recommendedN || 0);
     }
@@ -907,11 +911,11 @@
         ? 'Calibración: ' + filledModel.map(b => b.bucket + ' n=' + b.n + ' pred ' + (b.meanPredicted * 100).toFixed(0) + '% obs ' + (b.observedUp * 100).toFixed(0) + '%').join(' · ')
         : 'Calibración del modelo: todavía no hay ventanas aprendidas.') + ' · ' + gate;
     }
-    if ($('modelUpdated')) $('modelUpdated').textContent = 'Última actualización: ' + (model.updatedAt || '—') + (valid(model.brier) ? ' · Brier modelo ' + model.brier.toFixed(3) : '') + (valid(model.marketBrier) ? ' · Brier mercado ' + model.marketBrier.toFixed(3) : '') + (model.modelHash ? ' · modelo ' + String(model.modelHash).slice(0, 12) : '');
+    if ($('modelUpdated')) $('modelUpdated').textContent = 'Última actualización: ' + (model.updatedAt || 'sin dato') + (valid(model.brier) ? ' · Brier modelo ' + model.brier.toFixed(3) : '') + (valid(model.marketBrier) ? ' · Brier mercado ' + model.marketBrier.toFixed(3) : '') + (model.modelHash ? ' · modelo ' + String(model.modelHash).slice(0, 12) : '');
     const board = p.board || {};
     if ($('lessonSummary')) {
       const lessons = board.lessons || [];
-      const timing = board.timing && board.timing.reason ? board.timing.reason : '';
+      const timing = board.timing && board.timing.reason ? String(board.timing.reason).replace('Se espera a 90 s, o a 180 s si faltan datos.', 'No se decide antes de 180 s.') : '';
       $('lessonSummary').textContent = (lessons.length
         ? 'Lecciones: ' + lessons.map(item => item.condition + ' · fallo ' + (item.failRate * 100).toFixed(0) + '% · n=' + item.n).join(' · ')
         : 'Lecciones: todavía no hay suficientes ventanas repetidas.') + (timing ? ' · ' + timing : '');
@@ -920,12 +924,12 @@
       const rows = board.history || [];
       $('historyList').innerHTML = rows.length ? rows.map(item => {
         const when = item.decisionAt || '';
-        const conf = valid(item.confidence) ? (item.confidence * 100).toFixed(1) + '%' : '—';
-        return '<div class="history-item"><b>' + escapeHTML(item.decision || '—') + '</b> · ' + escapeHTML(item.outcome || '—')
+        const conf = valid(item.confidence) ? (item.confidence * 100).toFixed(1) + '%' : 'sin dato';
+        return '<div class="history-item"><b>' + escapeHTML(item.decision === 'UP' || item.decision === 'DOWN' ? item.decision : 'ABSTENERSE') + '</b> · ' + escapeHTML(item.outcome || 'sin dato')
           + ' · confianza ' + conf + ' · ' + escapeHTML(when)
-          + '<br>Price to beat ' + (valid(item.priceToBeat) ? money(item.priceToBeat, 2) : '—')
-          + ' · precio al decidir ' + (valid(item.livePrice) ? money(item.livePrice, 2) : '—')
-          + ' · final ' + (valid(item.finalPrice) ? money(item.finalPrice, 2) : '—')
+          + '<br>Price to beat ' + (valid(item.priceToBeat) ? money(item.priceToBeat, 2) : 'sin dato')
+          + ' · precio al decidir ' + (valid(item.livePrice) ? money(item.livePrice, 2) : 'sin dato')
+          + ' · final ' + (valid(item.finalPrice) ? money(item.finalPrice, 2) : 'sin dato')
           + '<br>' + escapeHTML(item.why || '') + '</div>';
       }).join('') : '<div class="paper-line">Historial: esperando ventanas resueltas.</div>';
     }
@@ -1032,10 +1036,13 @@
     const data = await fetchWithTimeout(API + '/twap', 8000);
     state.twap = data;
     state.twapAt = Date.now();
+    remember('twap', data);
     renderDecision();
+    renderTicker();
   }
   async function loadPaper() {
     state.paper = await fetchWithTimeout(API + '/paper', 8000);
+    remember('paper', state.paper);
     renderPaper();
   }
   async function loadGeoblock() {
@@ -1130,7 +1137,7 @@
     const beat = $('heroStrikeValue')?.textContent || '';
     const book = $('polyUp')?.textContent || '';
     const decision = $('decisionAction')?.textContent || '';
-    return price && price !== '—' && beat && beat !== '—' && book && book !== '—' && decision && decision !== '—';
+    return price && price !== 'sin dato' && beat && beat !== 'sin dato' && book && book !== 'sin dato' && decision && decision !== 'sin dato';
   }
   function scheduleTradingView() {
     if (state.tvStarted) return;
@@ -1153,8 +1160,23 @@
     else setTimeout(run, 900);
   }
 
+  function paintCache() {
+    const twap = recall('twap');
+    if (twap) { state.twap = twap; state.twapAt = Date.now(); renderTicker(); renderDecision(); }
+    const paper = recall('paper');
+    if (paper) { state.paper = paper; renderPaper(); }
+    const futures = recall('futures');
+    if (futures && futures.premium) {
+      const premium = futures.premium, oi = futures.openInterest || {};
+      state.futures = {funding: Number(premium.lastFundingRate), mark: Number(premium.markPrice), index: Number(premium.indexPrice), oi: Number(oi.openInterest), prevOi: null, at: Date.now(), stale: true};
+      renderFundamentals();
+    }
+    const fear = recall('fear');
+    if (fear) { state.fear = fear; renderFundamentals(); }
+  }
   function boot() {
     setupModals();
+    paintCache();
     startClock();
     registerVisit();
     connectSocket();

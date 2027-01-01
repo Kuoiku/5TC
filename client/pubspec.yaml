@@ -1,7 +1,7 @@
 name: five_tc
 description: 5TC, mesa de lectura BTC a 5 minutos.
 publish_to: none
-version: 2.0.0+2
+version: 2.1.0+3
 
 environment:
   sdk: ^3.14.4
@@ -15,6 +15,8 @@ dependencies:
   google_fonts: ^6.2.1
   five_tc_brain:
     path: ../brain
+  webview_flutter: ^4.14.1
+  webview_windows: ^0.4.0
 
 dev_dependencies:
   flutter_test:
@@ -26,3 +28,8 @@ flutter:
   assets:
     - assets/pretrained.json
     - assets/pretrained.sha256
+    - assets/desk/index.html
+    - assets/desk/css/5tc.css
+    - assets/desk/js/5tc.js
+    - assets/desk/js/engine.js
+    - assets/desk/js/indicators.js

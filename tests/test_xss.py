@@ -5,12 +5,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class XssTests(unittest.TestCase):
-    def test_flutter_renders_external_text_as_text(self):
-        source = (ROOT / "client/lib/main.dart").read_text(encoding="utf-8")
-        self.assertIn("item['title']", source)
-        self.assertIn("item['name']", source)
-        self.assertNotIn("innerHTML", source)
-        self.assertNotIn("HtmlElementView", source)
+    def test_desk_escapes_external_text(self):
+        source = (ROOT / "js/5tc.js").read_text(encoding="utf-8")
+        self.assertIn("escapeHTML(a.title", source)
+        self.assertIn("escapeHTML(ev.name)", source)
+        self.assertIn("const escapeHTML", source)
         desk = (ROOT / "lib/desk.mjs").read_text(encoding="utf-8")
         self.assertIn("INSERT INTO comments", desk)
         server = (ROOT / "server.py").read_text(encoding="utf-8")
