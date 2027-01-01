@@ -69,7 +69,7 @@ a { color: inherit; text-decoration: none; }
 .side-live small { display: block; overflow-wrap: anywhere; }
 .pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 9px var(--green); animation: pulse 1.5s infinite; }
 @keyframes pulse { 50% { opacity: .3; box-shadow: 0 0 2px var(--green); } }
-.main-area { width: calc(100% - 74px); margin-left: 74px; padding: 0 26px 20px; max-width: 1900px; }
+.main-area { width: calc(100% - 74px); margin-left: 74px; padding: 0 26px 20px; }
 .topbar { height: 70px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); gap: 20px; }
 .top-brand { display: flex; align-items: baseline; gap: 12px; }
 .top-brand strong { font: 800 28px var(--display); letter-spacing: 2px; color: #f5fbff; text-shadow: 0 0 15px rgba(61, 224, 255, .36); }
@@ -136,7 +136,7 @@ a { color: inherit; text-decoration: none; }
 .chart-actions { display: flex; align-items: center; gap: 12px; }
 .chart-actions a { font: 12px var(--mono); letter-spacing: .65px; color: var(--cyan); }
 .chart-actions a:hover { color: white; }
-.tv-wrap { height: 420px; min-height: 350px; padding: 0 8px; position: relative; }
+.tv-wrap { flex: 1 1 auto; height: auto; min-height: 420px; padding: 0 8px; position: relative; }
 .tv-chart { width: 100%; height: 100%; border-radius: 7px; overflow: hidden; background: #050b14; }
 .tv-chart iframe { border: 0 !important; }
 .tv-fallback { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font: 12px var(--mono); letter-spacing: 1px; }
@@ -275,6 +275,15 @@ a { color: inherit; text-decoration: none; }
 .footer-brand b { font: 700 17px var(--display); letter-spacing: 1.4px; color: #c5e0ea; }
 .footer-brand span, .footer-right { font: 12px var(--mono); letter-spacing: .65px; }
 .footer-right { display: flex; align-items: center; gap: 16px; }
+.footer-feedback { display: inline-flex; align-items: center; gap: 8px; }
+.window-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 28px; height: 22px; padding: 0 8px;
+  border: 1px solid rgba(61, 224, 255, .55); border-radius: 999px;
+  color: #e8ffff; background: linear-gradient(120deg, rgba(18, 90, 110, .55), rgba(24, 60, 96, .45));
+  font: 600 11px var(--mono); letter-spacing: .4px;
+  box-shadow: 0 0 12px rgba(61, 224, 255, .22), inset 0 0 10px rgba(61, 224, 255, .08);
+}
 .admin-link { border: 0; background: transparent; color: #6d8796; font: 12px var(--mono); letter-spacing: .8px; }
 .admin-link:hover { color: var(--cyan); }
 .mascot { display: none; position: fixed; right: 20px; bottom: 13px; width: 96px; height: 128px; z-index: 15; pointer-events: none; filter: drop-shadow(0 0 15px rgba(61, 224, 255, .18)); opacity: .88; }
@@ -348,7 +357,7 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 1300px) {
   .main-area { padding-left: 18px; padding-right: 18px; }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr) 300px; }
-  .tv-wrap { height: 380px; }
+  .tv-wrap { min-height: 380px; }
   .ticker-strip { grid-template-columns: minmax(360px, 1.6fr) minmax(180px, .7fr) minmax(220px, 1fr); }
 }
 @media (max-width: 1699px) { .mascot { display: none; } }
@@ -357,7 +366,7 @@ a { color: inherit; text-decoration: none; }
   .ticker-strip { grid-template-columns: 1fr 1fr; }
   .ticker-meta { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 10px; }
   .window-clock { border: 0; }
-  .tv-wrap { height: 350px; }
+  .tv-wrap { min-height: 350px; }
   .indicators-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lower-grid { grid-template-columns: 1fr; }
   .mascot { display: none; }
@@ -388,7 +397,7 @@ a { color: inherit; text-decoration: none; }
   .ticker-meta { grid-template-columns: repeat(2, 1fr); }
   .timeframe-strip { grid-template-columns: repeat(4, 1fr); }
   .tf-title { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
-  .tv-wrap { height: 320px; min-height: 260px; }
+  .tv-wrap { min-height: 320px; }
   .context-metrics { grid-template-columns: repeat(2, 1fr); }
   .clock-row { flex-wrap: wrap; }
   .clock-row strong { font-size: 26px; }

@@ -69,7 +69,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "1.09"
+APP_VERSION = "1.10"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -96,6 +96,8 @@ NEWS_FETCH_LOCK = threading.Lock()
 NEWS_FETCHING = False
 TWAP_REFRESH_LOCK = threading.Lock()
 TWAP_REFRESHING = False
+COLLECTOR_OWNER = f"{os.getpid()}-{secrets.token_hex(4)}"
+COLLECTOR_LEASE_S = 8.0
 
 
 def utc_iso(ts: float | None = None) -> str:
@@ -242,6 +244,12 @@ def initialize_db() -> None:
             reason TEXT,
             updated_at TEXT
         )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS collector_lease (
+            id INTEGER PRIMARY KEY,
+            owner TEXT NOT NULL,
+            heartbeat_at REAL NOT NULL
+        )""")
+        con.execute("INSERT OR IGNORE INTO collector_lease(id, owner, heartbeat_at) VALUES (1, '', 0)")
 
 
 def visitor_salt() -> bytes:
@@ -1085,7 +1093,38 @@ def current_commit_second() -> int:
     return decide.commit_second(None if not row else row[0])
 
 
+def claim_collector_lease() -> bool:
+    """Only one process records a window at a time. The holder renews the lease."""
+    now = time.time()
+    con = db()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT owner, heartbeat_at FROM collector_lease WHERE id=1").fetchone()
+        if row and row["owner"] and row["owner"] != COLLECTOR_OWNER and (now - float(row["heartbeat_at"])) < COLLECTOR_LEASE_S:
+            con.commit()
+            return False
+        con.execute(
+            """INSERT INTO collector_lease(id, owner, heartbeat_at) VALUES (1, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET owner=excluded.owner, heartbeat_at=excluded.heartbeat_at""",
+            (COLLECTOR_OWNER, now),
+        )
+        con.commit()
+        return True
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def write_paper_csv() -> None:
+    path = DATA_DIR / "5tc-paper.csv"
+    path.write_text(paper_csv(), encoding="utf-8")
+
+
 def record_paper_window() -> None:
+    if not claim_collector_lease():
+        return
     barrier = barrier_snapshot()
     start = int(barrier["windowStart"])
     now = int(time.time())
@@ -1779,6 +1818,9 @@ def background_loop() -> None:
         try:
             refresh_twap_samples()
             record_paper_window()
+            if claim_collector_lease():
+                sync_learner()
+                write_paper_csv()
             now = int(time.time())
             mark_paper_cron(now - (now % 300))
             notify_milestones()
@@ -1877,7 +1919,7 @@ def send_comment_email(name: str, email: str, message: str, created_at: str) -> 
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "5TC/1.09"
+    server_version = "5TC/1.10"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -2152,6 +2194,7 @@ if __name__ == "__main__":
     threading.Thread(target=background_loop, name="paper-twap", daemon=True).start()
     print(f"5TC v{APP_VERSION} disponible en http://{HOST}:{PORT}")
     print("Base de métricas: " + str(DB_PATH))
+    print("Colector y modelo en marcha dentro de este proceso. collect.py es opcional.")
     if ALLOW_ANY_HOST:
         print("AVISO: ALLOW_ANY_HOST está activo. No lo uses en un despliegue público.")
     if not ADMIN_PASSWORD:

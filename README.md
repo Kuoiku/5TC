@@ -1,4 +1,4 @@
-# 5TC v1.09 — Mesa de lectura BTC a 5 minutos
+# 5TC v1.10 — Mesa de lectura BTC a 5 minutos
 
 5TC muestra en una pantalla el mercado BTC Up/Down de cinco minutos de Polymarket. No envía órdenes, no pide wallet y no presenta el score como probabilidad. La decisión visible permanece en **ABSTENERSE** hasta que haya una muestra grande y una ventaja medida.
 
@@ -46,11 +46,8 @@ py -3 server.py
 ```
 
 7. Abre `http://127.0.0.1:8000`.
-8. Para seguir grabando ventanas aunque cierres el navegador, deja esta otra ventana de PowerShell abierta:
 
-```powershell
-py -3 collect.py
-```
+Al arrancar `py -3 server.py`, el colector y el modelo quedan en marcha dentro de ese mismo proceso. No hace falta otro comando, y el navegador puede estar cerrado. `py -3 collect.py` sigue disponible si quieres un proceso aparte; si los dos están abiertos, solo uno graba.
 
 Si `py` no existe, usa `python` en lugar de `py -3`.
 
@@ -62,11 +59,7 @@ cp .env.example .env
 python3 server.py
 ```
 
-En otra terminal, el colector de 24 horas:
-
-```bash
-python3 collect.py
-```
+`python3 server.py` ya graba y resuelve cada ventana, y actualiza el modelo, aunque no haya un navegador abierto. `python3 collect.py` es opcional. Si los dos procesos están abiertos, un arriendo en la base evita que graben a la vez.
 
 `server.py` y `collect.py` leen `.env` junto a los archivos. Una variable que ya exista en el entorno no se pisa. El paquete no incluye `.env`.
 
@@ -76,7 +69,7 @@ python3 collect.py
 - CSV del colector: `data/5tc-paper.csv`
 - Exportación desde la mesa: `http://127.0.0.1:8000/api/paper.csv`
 
-`python3 collect.py` es el comando único para grabar y resolver cada ventana sin navegador. Cada línea nueva dice cuántas van grabadas, resueltas y aprendidas. Si `server.py` también está abierto, los dos pueden usar la misma base. El colector basta si solo quieres acumular datos y alimentar el modelo.
+La mesa publicada también graba y aprende mientras el proceso Next sigue vivo. En local, `data/5tc-paper.csv` se actualiza solo mientras corre `server.py` o `collect.py`.
 
 Si el proceso no está en marcha, esa ventana no se reconstruye después: faltan el ask y el spot del momento de la decisión.
 

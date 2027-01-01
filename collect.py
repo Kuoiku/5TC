@@ -21,8 +21,7 @@ def snapshot() -> tuple[int, int, int, str | None]:
 
 
 def write_csv() -> None:
-    path = server.DATA_DIR / "5tc-paper.csv"
-    path.write_text(server.paper_csv(), encoding="utf-8")
+    server.write_paper_csv()
 
 
 def main() -> None:
@@ -35,9 +34,10 @@ def main() -> None:
     while True:
         try:
             server.refresh_twap_samples()
-            server.record_paper_window()
-            server.sync_learner()
-            write_csv()
+            if server.claim_collector_lease():
+                server.record_paper_window()
+                server.sync_learner()
+                write_csv()
             now = snapshot()
             if now != last:
                 print(

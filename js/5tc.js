@@ -859,6 +859,12 @@
     if (!box) return;
     const p = state.paper;
     if (!p) { box.textContent = 'Registro en papel: esperando al servidor.'; return; }
+    const badge = $('windowCountBadge');
+    if (badge) {
+      const n = Number(p.recorded);
+      badge.textContent = Number.isFinite(n) ? String(n) : '—';
+      badge.title = 'Ventanas recolectadas';
+    }
     const hit = p.directionN ? (p.directionHits / p.directionN * 100).toFixed(1) + '%' : '—';
     const brier = valid(p.brier) ? p.brier.toFixed(3) : '—';
     const pnl = valid(p.paperPnlPerShare) ? p.paperPnlPerShare.toFixed(3) : '—';
@@ -923,6 +929,7 @@
           + '<br>' + escapeHTML(item.why || '') + '</div>';
       }).join('') : '<div class="paper-line">Historial: esperando ventanas resueltas.</div>';
     }
+    window.dispatchEvent(new Event('resize'));
   }
 
   function updateWindowClock() {
@@ -1108,6 +1115,7 @@
     script.onload = () => {
       if (!window.TradingView) { if (fallback) fallback.innerHTML = '<b>TRADINGVIEW NO DISPONIBLE</b><small>El precio de Binance sigue por su cuenta.</small>'; return; }
       container.innerHTML = '';
+      window.dispatchEvent(new Event('resize'));
       new window.TradingView.widget({
         autosize: true, symbol: 'BINANCE:BTCUSDT', interval: '5', timezone: 'America/Costa_Rica', theme: 'dark', style: '1', locale: 'es',
         enable_publishing: false, allow_symbol_change: false, hide_side_toolbar: true, withdateranges: false, details: false, hotlist: false, calendar: false,

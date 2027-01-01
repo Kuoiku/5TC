@@ -1,5 +1,11 @@
 # 5TC — CHANGELOG
 
+## v1.10 — 2027-01-01
+
+- Al abrir `server.py` o la app Next, el colector y el modelo corren solos. `collect.py` sigue siendo opcional, y un arriendo en la base evita que dos procesos graben la misma ventana a la vez.
+- Junto a ENVIAR COMENTARIO hay una pastilla con el número de ventanas recolectadas.
+- En escritorio el gráfico ocupa el alto de la columna derecha, sin el hueco vacío que quedaba debajo.
+
 ## v1.09 — 2027-01-01
 
 - Los titulares, dominios, calendario, historial y comentarios se escapan antes de pintarse. Un enlace solo se usa si es http o https.
