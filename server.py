@@ -276,6 +276,12 @@ def initialize_db() -> None:
             latency_ask_down REAL,
             outcome TEXT
         )""")
+        con.execute(
+            """UPDATE shadow_log SET outcome=(
+                   SELECT outcome FROM window_log WHERE window_log.window_start=shadow_log.window_start
+               )
+               WHERE outcome IS NULL"""
+        )
         seed_pretrained(con)
 
 
