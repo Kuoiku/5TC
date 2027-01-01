@@ -27,6 +27,7 @@ import gzip
 
 import decide
 import learn
+import shadow
 
 def load_env_file(path: Path | None = None) -> None:
     """Load .env next to this file. Existing environment variables win."""
@@ -70,7 +71,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "1.11"
+APP_VERSION = "2.0"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -254,6 +255,27 @@ def initialize_db() -> None:
         present = {row[1] for row in con.execute("PRAGMA table_info(window_log)")}
         if "missed" not in present:
             con.execute("ALTER TABLE window_log ADD COLUMN missed INTEGER NOT NULL DEFAULT 0")
+        con.execute("""CREATE TABLE IF NOT EXISTS book_snap (
+            window_start INTEGER NOT NULL,
+            elapsed REAL NOT NULL,
+            captured_at TEXT NOT NULL,
+            up_bids TEXT,
+            up_asks TEXT,
+            down_bids TEXT,
+            down_asks TEXT,
+            PRIMARY KEY (window_start, elapsed)
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS shadow_log (
+            window_start INTEGER PRIMARY KEY,
+            captured_at TEXT NOT NULL,
+            p_twap REAL,
+            twap_side TEXT,
+            cross_note TEXT,
+            cross_side TEXT,
+            latency_ask_up REAL,
+            latency_ask_down REAL,
+            outcome TEXT
+        )""")
         seed_pretrained(con)
 
 
@@ -374,7 +396,7 @@ def _http_json_once(url: str, timeout: float) -> Any:
 
 def http_json(url: str, timeout: int = 4) -> Any:
     """Short timeout, a hard deadline, and fast retries. A hung handshake cannot stall the collector."""
-    budget = min(float(timeout), HTTP_TIMEOUT_S)
+    budget = float(timeout) if timeout > HTTP_TIMEOUT_S else min(float(timeout), HTTP_TIMEOUT_S)
     last: Exception | None = None
     for attempt in range(HTTP_RETRIES):
         try:
@@ -403,7 +425,7 @@ def _gdelt_news_blocking() -> dict[str, Any]:
             "sort": "datedesc",
         })
         try:
-            data = http_json("https://api.gdeltproject.org/api/v2/doc/doc?" + params, timeout=6)
+            data = http_json("https://api.gdeltproject.org/api/v2/doc/doc?" + params, timeout=12)
         except urllib.error.HTTPError as exc:
             if exc.code == 429:
                 with GDELT_LOCK:
@@ -430,12 +452,15 @@ def _gdelt_news_blocking() -> dict[str, Any]:
     try:
         return cached("news:bitcoin", 300, load, stale_ttl=3600)
     except Exception:
-        return {
+        failed = {
             "articles": [],
             "provider": "GDELT DOC 2.0",
             "note": "GDELT no respondió. No se inventan titulares.",
             "retrieved_at": utc_iso(),
         }
+        with CACHE_LOCK:
+            CACHE["news:bitcoin"] = (time.time(), failed)
+        return failed
 
 
 def gdelt_news() -> dict[str, Any]:
@@ -827,7 +852,7 @@ def prob_up(price: float, strike: float, sigma1m: float, secs_left: float, avg_s
 def fee_cost(ask: float | None) -> float | None:
     if ask is None or ask < 0 or ask > 1:
         return None
-    return ask + 0.05 * ask * (1 - ask)
+    return ask + learn.HEADLINE_FEE
 
 
 def refresh_twap_samples() -> None:
@@ -1155,12 +1180,20 @@ def seed_pretrained(con: sqlite3.Connection) -> None:
     if not isinstance(weights, list) or len(weights) != learn.FEATURE_COUNT:
         return
     expected = payload.get("sha256")
+    sidecar_path = ROOT / "model" / "pretrained.sha256"
+    try:
+        sidecar = sidecar_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        sidecar = ""
     if expected:
         body = {key: payload[key] for key in payload if key != "sha256"}
         digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-        if digest != expected:
+        if digest != expected or sidecar != expected:
             print("modelo preentrenado: el hash SHA-256 no coincide; no se carga", flush=True)
             return
+    elif sidecar:
+        print("modelo preentrenado: falta el hash dentro del JSON; no se carga", flush=True)
+        return
     try:
         learned_n = int(learned)
     except (TypeError, ValueError):
@@ -1245,7 +1278,7 @@ def record_paper_window() -> None:
     feats = learn.features(book)
     p_learned = learn.predict(weights, feats, p_market, seen)
     shadow_now = _shadow_from_forecast(p_learned, ask_up, ask_down, seen)
-    side_now = shadow_now if stats_gate else "ABSTENERSE"
+    side_now = shadow_now if stats_gate else "WAIT"
     asks_ready = ask_up is not None and ask_down is not None and 0.05 <= ask_up <= 0.95 and 0.05 <= ask_down <= 0.95
     ready = bool(barrier.get("official") and barrier.get("livePrice") is not None and barrier.get("priceToBeat") is not None and asks_ready)
     chosen = current_commit_second()
@@ -1253,36 +1286,39 @@ def record_paper_window() -> None:
         with database() as con:
             row = con.execute("SELECT locked, decision FROM window_log WHERE window_start=?", (start,)).fetchone()
             already_locked = bool(row and row["locked"])
-            if elapsed <= decide.DEADLINE_S and barrier.get("livePrice") is not None:
+            if elapsed < decide.WINDOW_S and barrier.get("livePrice") is not None:
                 con.execute(
                     """INSERT OR REPLACE INTO window_tick(
                         window_start, elapsed, captured_at, live_price, price_to_beat, p_up, p_market, ask_up, ask_down, side, shadow_side
                     ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                     (start, float(elapsed), utc_iso(), barrier.get("livePrice"), barrier.get("priceToBeat"), p_learned, p_market, ask_up, ask_down, side_now, shadow_now),
                 )
-            if row and not already_locked and elapsed >= decide.DEADLINE_S:
-                con.execute(
-                    "UPDATE window_log SET locked=1, shadow_side=COALESCE(shadow_side, ?) WHERE window_start=? AND locked=0",
-                    (shadow_now if ready else "ABSTENERSE", start),
-                )
-                already_locked = True
-            if not row and not already_locked and decide.should_lock(elapsed, chosen, ready):
-                side = side_now if ready and elapsed <= decide.DEADLINE_S else "ABSTENERSE"
-                confidence = decide.confidence_of(p_learned, side)
-                con.execute(
-                    """INSERT OR IGNORE INTO window_log(
-                        window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down,
-                        candidate, decision, bid_up, bid_down, price_to_beat, spread_up,
-                        locked, decision_elapsed, confidence, live_price, features, shadow_side
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)""",
-                    (
-                        start, utc_iso(), barrier.get("strike"), barrier.get("source") or "polymarket",
-                        barrier.get("livePrice"), p_learned, ask_up, ask_down, side, side,
-                        bid_up, bid_down, barrier.get("priceToBeat"), spread_up,
-                        float(min(elapsed, decide.DEADLINE_S)), confidence, barrier.get("livePrice"), learn.dumps(feats),
-                        shadow_now if ready and elapsed <= decide.DEADLINE_S else "ABSTENERSE",
-                    ),
-                )
+            if not already_locked and decide.should_lock(elapsed, chosen, ready):
+                side = decide.public_side(side_now if ready else "WAIT")
+                confidence = decide.confidence_of(p_learned, side) if side in ("UP", "DOWN") else None
+                shadow = shadow_now if ready else "WAIT"
+                if row:
+                    con.execute(
+                        """UPDATE window_log SET locked=1, decision=?, candidate=?, decision_elapsed=?, confidence=?,
+                           live_price=?, features=?, shadow_side=?, p_up=?, ask_up=?, ask_down=?, spot=?
+                           WHERE window_start=? AND locked=0""",
+                        (side, side, float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats), shadow, p_learned, ask_up, ask_down, barrier.get("livePrice"), start),
+                    )
+                else:
+                    con.execute(
+                        """INSERT OR IGNORE INTO window_log(
+                            window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down,
+                            candidate, decision, bid_up, bid_down, price_to_beat, spread_up,
+                            locked, decision_elapsed, confidence, live_price, features, shadow_side
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)""",
+                        (
+                            start, utc_iso(), barrier.get("strike"), barrier.get("source") or "polymarket",
+                            barrier.get("livePrice"), p_learned, ask_up, ask_down, side, side,
+                            bid_up, bid_down, barrier.get("priceToBeat"), spread_up,
+                            float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats),
+                            shadow,
+                        ),
+                    )
             pending = con.execute(
                 """SELECT window_start FROM window_log
                    WHERE window_start < ? AND (outcome IS NULL OR final_price IS NULL)
@@ -1310,6 +1346,123 @@ def record_paper_window() -> None:
         sync_learner()
     except Exception:
         pass
+    if elapsed >= decide.DEADLINE_S and elapsed < decide.WINDOW_S:
+        try:
+            record_internal_book(start, elapsed, market if isinstance(market, dict) else {})
+        except Exception:
+            pass
+        try:
+            record_shadow(start, elapsed, barrier, ask_up, ask_down)
+        except Exception:
+            pass
+
+
+def _levels(raw: Any) -> list[list[float]]:
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for level in raw:
+        if not isinstance(level, dict):
+            continue
+        price = _as_float(level.get("price"))
+        size = _as_float(level.get("size", level.get("quantity")))
+        if price is None or price <= 0:
+            continue
+        out.append([price, 0.0 if size is None or size < 0 else size])
+    return out
+
+
+def record_internal_book(start: int, elapsed: float, market: dict[str, Any]) -> None:
+    """Full book, both sides, once per second from 180 s. Internal only."""
+    books = {}
+    for side, token in (("up", market.get("upToken")), ("down", market.get("downToken"))):
+        if not token:
+            books[side] = {"bids": [], "asks": []}
+            continue
+        data = http_json("https://clob.polymarket.com/book?" + urllib.parse.urlencode({"token_id": token}), timeout=6)
+        books[side] = {
+            "bids": _levels(data.get("bids") if isinstance(data, dict) else None),
+            "asks": _levels(data.get("asks") if isinstance(data, dict) else None),
+        }
+    with database() as con:
+        con.execute(
+            """INSERT OR REPLACE INTO book_snap(window_start, elapsed, captured_at, up_bids, up_asks, down_bids, down_asks)
+               VALUES (?,?,?,?,?,?,?)""",
+            (
+                start, float(int(elapsed)), utc_iso(),
+                json.dumps(books["up"]["bids"]), json.dumps(books["up"]["asks"]),
+                json.dumps(books["down"]["bids"]), json.dumps(books["down"]["asks"]),
+            ),
+        )
+        locked = con.execute(
+            "SELECT decision_elapsed, ask_up, ask_down FROM window_log WHERE window_start=? AND locked=1",
+            (start,),
+        ).fetchone()
+        if locked and locked["decision_elapsed"] is not None and elapsed >= float(locked["decision_elapsed"]) + 2:
+            existing = con.execute("SELECT latency_ask_up FROM shadow_log WHERE window_start=?", (start,)).fetchone()
+            if existing is None or existing["latency_ask_up"] is None:
+                up_asks = books["up"]["asks"]
+                down_asks = books["down"]["asks"]
+                lat_up = min((row[0] for row in up_asks), default=None)
+                lat_down = min((row[0] for row in down_asks), default=None)
+                con.execute(
+                    """INSERT INTO shadow_log(window_start, captured_at, latency_ask_up, latency_ask_down)
+                       VALUES (?,?,?,?)
+                       ON CONFLICT(window_start) DO UPDATE SET latency_ask_up=excluded.latency_ask_up, latency_ask_down=excluded.latency_ask_down""",
+                    (start, utc_iso(), lat_up, lat_down),
+                )
+
+
+def _horizon_prob(slug: str) -> float | None:
+    try:
+        payload = gamma_events(slug)
+    except Exception:
+        return None
+    if not payload:
+        return None
+    market = (payload[0].get("markets") or [None])[0]
+    if not isinstance(market, dict):
+        return None
+    prices = parse_json_array(market.get("outcomePrices"))
+    outcomes = parse_json_array(market.get("outcomes"))
+    for outcome, price in zip(outcomes, prices):
+        if str(outcome).lower() == "up":
+            return _as_float(price)
+    return _as_float(prices[0]) if prices else None
+
+
+def record_shadow(start: int, elapsed: float, barrier: dict[str, Any], ask_up: float | None, ask_down: float | None) -> None:
+    secs_left = max(0, decide.WINDOW_S - elapsed)
+    price = barrier.get("livePrice")
+    strike = barrier.get("priceToBeat")
+    sigma = barrier.get("sigma1m")
+    p_twap = shadow.twap_final_probability(price, strike, sigma, secs_left, barrier.get("avgSoFar"), 1 if barrier.get("avgSoFar") else 0)
+    now = int(time.time())
+    p15 = _horizon_prob("btc-updown-15m-" + str(now - (now % 900)))
+    p1h = _horizon_prob("btc-updown-1h-" + str(now - (now % 3600)))
+    p5 = None
+    if ask_up is not None and ask_down is not None and (ask_up + ask_down) > 0:
+        p5 = ask_up / (ask_up + ask_down)
+    elif ask_up is not None:
+        p5 = ask_up
+    elif ask_down is not None:
+        p5 = 1 - ask_down
+    cross = shadow.cross_horizon(p5, p15, p1h)
+    twap_side = None
+    if p_twap is not None and ask_up is not None and ask_down is not None:
+        twap_side = learn.side_if_edge(p_twap, ask_up, ask_down, 0) or "WAIT"
+    with database() as con:
+        con.execute(
+            """INSERT INTO shadow_log(window_start, captured_at, p_twap, twap_side, cross_note, cross_side)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(window_start) DO UPDATE SET
+                 captured_at=excluded.captured_at,
+                 p_twap=COALESCE(shadow_log.p_twap, excluded.p_twap),
+                 twap_side=COALESCE(shadow_log.twap_side, excluded.twap_side),
+                 cross_note=excluded.cross_note,
+                 cross_side=excluded.cross_side""",
+            (start, utc_iso(), p_twap, twap_side, cross.get("note"), cross.get("side")),
+        )
 
 
 def _bucket_label(p_up: float) -> str:
@@ -1599,6 +1752,47 @@ def notify_milestones() -> None:
                 )
 
 
+def desk_snapshot() -> dict[str, Any]:
+    """Public desk payload for the Flutter clients. Internal model detail stays off this route."""
+    barrier = barrier_snapshot()
+    start = int(barrier.get("windowStart") or 0)
+    market = {"found": False}
+    try:
+        market = polymarket_event("btc-updown-5m-" + str(start))
+    except Exception:
+        market = {"found": False}
+    board = decision_board()
+    windows = 0
+    try:
+        with database() as con:
+            windows = int(con.execute("SELECT COUNT(*) FROM window_log").fetchone()[0])
+    except sqlite3.Error:
+        windows = 0
+    check = barrier.get("priceCheck") or {}
+    match = bool(check.get("priceToBeatMatch") and check.get("liveMatch"))
+    return {
+        "version": APP_VERSION,
+        "windowStart": start,
+        "elapsed": board.get("elapsed"),
+        "secondsLeft": max(0, 300 - int(board.get("elapsed") or 0)),
+        "livePrice": barrier.get("livePrice"),
+        "priceToBeat": barrier.get("priceToBeat"),
+        "priceMatch": match,
+        "priceSource": "TWAP Chainlink de 60 s publicado por Polymarket",
+        "decision": board.get("decision") or "WAIT",
+        "confidence": board.get("confidence"),
+        "locked": board.get("locked"),
+        "up": market.get("up"),
+        "down": market.get("down"),
+        "windows": windows,
+        "missing": {
+            "priceToBeat": barrier.get("priceToBeat") is None,
+            "livePrice": barrier.get("livePrice") is None,
+            "asks": not (isinstance(market.get("up"), dict) and market["up"].get("ask") is not None and isinstance(market.get("down"), dict) and market["down"].get("ask") is not None),
+        },
+    }
+
+
 def decision_board() -> dict[str, Any]:
     now = int(time.time())
     start = now - (now % 300)
@@ -1656,15 +1850,21 @@ def decision_board() -> dict[str, Any]:
     except sqlite3.Error:
         pass
     locked = bool(current and current["locked"])
+    raw_side = None if not current else current["decision"]
+    reading = "WAIT"
+    confidence = None
+    if locked and elapsed < decide.WINDOW_S and raw_side in ("UP", "DOWN"):
+        reading = raw_side
+        confidence = current["confidence"]
     return {
         "windowStart": start,
         "elapsed": elapsed,
         "deadline": decide.DEADLINE_S,
-        "commitSecond": timing.get("commitSecond", decide.DEFAULT_COMMIT_S),
+        "commitSecond": max(decide.DEADLINE_S, int(timing.get("commitSecond", decide.DEFAULT_COMMIT_S))),
         "locked": locked,
-        "decision": None if not current else current["decision"],
+        "decision": reading,
         "decisionAt": None if not current else current["recorded_at"],
-        "confidence": None if not current else current["confidence"],
+        "confidence": confidence,
         "priceToBeat": None if not current else current["price_to_beat"],
         "livePrice": None if not current else current["live_price"],
         "askUp": None if not current else current["ask_up"],
@@ -2125,7 +2325,7 @@ def send_comment_email(name: str, email: str, message: str, created_at: str) -> 
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "5TC/1.11"
+    server_version = "5TC/2.0"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -2147,6 +2347,18 @@ class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         # No se exponen archivos internos, bases de datos ni secretos.
         translated = Path(super().translate_path(path)).resolve()
+        web = (ROOT / "client" / "build" / "web").resolve()
+        clean = urllib.parse.urlparse(path).path
+        if web.is_dir() and (clean in ("", "/") or not (ROOT / clean.lstrip("/")).exists()):
+            candidate = (web / clean.lstrip("/")).resolve()
+            try:
+                candidate.relative_to(web)
+            except ValueError:
+                return str(ROOT / "__blocked__")
+            if candidate.is_dir():
+                candidate = candidate / "index.html"
+            if candidate.is_file():
+                return str(candidate)
         try:
             translated.relative_to(ROOT)
         except ValueError:
@@ -2154,9 +2366,11 @@ class Handler(SimpleHTTPRequestHandler):
         relative = translated.relative_to(ROOT)
         if any(part.startswith(".") for part in relative.parts):
             return str(ROOT / "__blocked__")
-        if any(part in ("data", "tests", "__pycache__", "node_modules", ".next", ".pglite", "lib", "app", "migrations", "scripts", "cursor") for part in relative.parts):
+        if any(part in ("data", "tests", "__pycache__", "node_modules", ".next", ".pglite", "lib", "app", "migrations", "scripts", "cursor", "brain", "client") for part in relative.parts):
             return str(ROOT / "__blocked__")
-        if translated.suffix.lower() in (".py", ".md", ".sqlite3", ".db", ".log", ".mjs", ".sql"):
+        if any(part in ("model", "docs") for part in relative.parts):
+            return str(ROOT / "__blocked__")
+        if translated.suffix.lower() in (".py", ".md", ".sqlite3", ".db", ".log", ".mjs", ".sql", ".json", ".sha256", ".csv", ".env"):
             return str(ROOT / "__blocked__")
         return str(translated)
 
@@ -2254,6 +2468,8 @@ class Handler(SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         query = urllib.parse.parse_qs(parsed.query)
         try:
+            if parsed.path == "/api/desk":
+                return self._json(200, desk_snapshot())
             if parsed.path == "/api/health":
                 return self._json(200, {"ok": True, "app": "5TC", "version": APP_VERSION, "auth": "password", "time": utc_iso()})
             if parsed.path == "/api/news":

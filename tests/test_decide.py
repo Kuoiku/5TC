@@ -11,11 +11,14 @@ class DecideTests(unittest.TestCase):
         self.assertTrue(decide.prices_match(49176.59060472747, 49176.59060472747))
         self.assertFalse(decide.prices_match(49176.59, 49180.00))
 
-    def test_lock_waits_for_chosen_second_and_forces_deadline(self):
-        self.assertFalse(decide.should_lock(40, 90, True))
-        self.assertTrue(decide.should_lock(90, 90, True))
-        self.assertFalse(decide.should_lock(90, 90, False))
-        self.assertTrue(decide.should_lock(180, 90, False))
+    def test_lock_never_before_180_and_waits_if_data_missing(self):
+        self.assertFalse(decide.should_lock(40, 180, True))
+        self.assertFalse(decide.should_lock(179, 180, True))
+        self.assertTrue(decide.should_lock(180, 180, True))
+        self.assertFalse(decide.should_lock(180, 180, False))
+        self.assertTrue(decide.should_lock(299, 180, False))
+        self.assertFalse(decide.should_lock(300, 180, True))
+        self.assertEqual(decide.commit_second(90), 180)
 
     def test_timing_uses_only_resolved_samples(self):
         samples = []
@@ -23,12 +26,12 @@ class DecideTests(unittest.TestCase):
             samples.append({
                 "outcome": "UP",
                 "ticks": [
-                    {"elapsed": 30, "side": "DOWN", "pnl": -0.5},
-                    {"elapsed": 120, "side": "UP", "pnl": 0.4},
+                    {"elapsed": 180, "side": "DOWN", "pnl": -0.5},
+                    {"elapsed": 210, "side": "UP", "pnl": 0.4},
                 ],
             })
         chosen = decide.choose_timing(samples)
-        self.assertEqual(chosen["commitSecond"], 120)
+        self.assertEqual(chosen["commitSecond"], 210)
         early = decide.choose_timing(samples[:3])
         self.assertEqual(early["commitSecond"], decide.DEFAULT_COMMIT_S)
 
@@ -53,12 +56,12 @@ class DecideTests(unittest.TestCase):
             samples.append({
                 "outcome": "UP",
                 "ticks": [
-                    {"elapsed": 90, "side": "ABSTENERSE", "shadow": "DOWN", "pnl": -0.5},
-                    {"elapsed": 150, "side": "ABSTENERSE", "shadow": "UP", "pnl": 0.4},
+                    {"elapsed": 180, "side": "WAIT", "shadow": "DOWN", "pnl": -0.5},
+                    {"elapsed": 210, "side": "WAIT", "shadow": "UP", "pnl": 0.4},
                 ],
             })
         chosen = decide.choose_timing(samples)
-        self.assertEqual(chosen["commitSecond"], 150)
+        self.assertEqual(chosen["commitSecond"], 210)
 
     def test_loss_names_misleading_signal_and_abstain_has_zero_pnl(self):
         weights = [0.0, 0.2, 0.0, 0.0]

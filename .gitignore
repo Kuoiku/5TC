@@ -11,3 +11,7 @@ node_modules/
 .next/
 .pglite/
 public/
+client/build/
+client/.dart_tool/
+brain/.dart_tool/
+**/.dart_tool/

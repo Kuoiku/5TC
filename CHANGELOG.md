@@ -1,5 +1,14 @@
 # 5TC — CHANGELOG
 
+## v2.0 — 2027-01-01
+
+- La mesa pasa a Flutter, con una sola base para la web, Android y Windows. El diseño es el aprobado: azul marino, sin amarillo, Inter e IBM Plex Mono.
+- La decisión pública es un solo bloque UP, DOWN o WAIT. No se decide antes de los 180 s. Al cerrar la ventana la lectura vuelve a WAIT.
+- El modelo preentrenado se rehace solo con las 8.589 ventanas TWAP verificadas a los 180 s. Se retira el respaldo Binance.
+- La comisión interna de titular es 0,01 USD por contrato de 1 USD.
+- Política y privacidad se acepta una vez en cada aparato. Learn explica cada dato.
+- El APK y el ZIP de Windows se publican en la release v2.0.
+
 ## v1.11 — 2027-01-01
 
 - Se reconstruyen las ventanas históricas con price to beat y resultado oficial, y se publica `model/pretrained.json`. El holdout no elige el bloqueo, el umbral ni la abstención. El informe `docs/backlearning.md` compara v1.10 en frío, v1.11 preentrenado y el favorito del mercado.

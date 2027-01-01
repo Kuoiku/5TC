@@ -26,10 +26,14 @@ FEATURE_COUNT = 4
 MODEL_NAME = "residuo-sobre-mercado"
 
 
+HEADLINE_FEE = 0.01  # $0.01 por cada contrato de $1, cifra de titular del usuario.
+
+
 def fee_cost(ask: float | None) -> float | None:
+    """Coste de un contrato que paga $1: el ask más $0.01 de comisión."""
     if ask is None or ask < 0 or ask > 1:
         return None
-    return ask + 0.05 * ask * (1 - ask)
+    return ask + HEADLINE_FEE
 
 
 def _clip(value: float, lo: float, hi: float) -> float:

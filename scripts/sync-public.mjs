@@ -1,10 +1,15 @@
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 
-await mkdir("public/css", { recursive: true });
-await mkdir("public/js", { recursive: true });
-await cp("index.html", "public/index.html");
-await cp("css/5tc.css", "public/css/5tc.css");
-await cp("js/indicators.js", "public/js/indicators.js");
-await cp("js/engine.js", "public/js/engine.js");
-await cp("js/5tc.js", "public/js/5tc.js");
-console.log("sync-public: static desk copied");
+const source = existsSync("webdist/index.html")
+  ? "webdist"
+  : existsSync("client/build/web/index.html")
+    ? "client/build/web"
+    : null;
+if (!source) {
+  throw new Error("Falta la mesa Flutter. Ejecuta flutter build web.");
+}
+await rm("public", { recursive: true, force: true });
+await mkdir("public", { recursive: true });
+await cp(source, "public", { recursive: true });
+console.log("sync-public: Flutter web copied from " + source);

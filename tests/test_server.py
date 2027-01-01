@@ -62,7 +62,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
         self.assertEqual(data["app"], "5TC")
-        self.assertEqual(data["version"], "1.11")
+        self.assertEqual(data["version"], "2.0")
 
     def test_visit_and_comment_persistence(self):
         status, _, _ = self.request("POST", "/api/visit", {"path": "/"})
@@ -189,7 +189,7 @@ class ServerTests(unittest.TestCase):
 
     def test_twap_probability_extremes(self):
         self.assertLess(server.prob_up(90, 100, 2, 15), 0.02)
-        self.assertAlmostEqual(server.fee_cost(0.50), 0.5125)
+        self.assertAlmostEqual(server.fee_cost(0.50), 0.51)
         status, data, _ = self.request("GET", "/api/paper")
         self.assertEqual(status, 200)
         self.assertFalse(data["calibrated"])

@@ -1,55 +1,72 @@
 {
-  "version": "1.11",
-  "algorithmVersion": "residuo-sobre-mercado/1.11",
+  "version": "2.0",
+  "algorithmVersion": "residuo-sobre-mercado/2.0",
   "modelName": "residuo-sobre-mercado",
-  "trainedAt": "2027-01-01T20:19:49+00:00",
+  "trainedAt": "2027-01-01T22:23:07+00:00",
   "weights": [
-    -0.0006752822155315667,
-    9.73772075940386e-06,
-    9.155507410656613e-06,
-    -0.0005402257724252533
+    -0.006037784120538248,
+    -0.003430856366734314,
+    0.00016745236671012365,
+    -0.002415113744514649
   ],
-  "windowsLearned": 89273,
-  "windowsUsed": 89273,
+  "windowsLearned": 8589,
+  "windowsUsed": 8589,
   "trainedThrough": 1798819200,
-  "commitSecond": 60,
+  "commitSecond": 180,
   "policy": {
-    "lock": 60,
-    "mode": "confidence",
-    "threshold": 0.9,
-    "validationMeanPnl": 0.02517735492393501,
-    "reason": "mayor P&L medio tras comisi\u00f3n en la validaci\u00f3n walk-forward, con al menos 40 apuestas"
+    "lock": 180,
+    "mode": "gate",
+    "reason": "v2 decide solo a los 180 s o despu\u00e9s. La puerta p\u00fablica no cambia."
   },
   "featureCount": 4,
+  "fee": {
+    "headline": 0.01,
+    "unit": "USD por contrato de 1 USD"
+  },
   "periods": {
     "train": {
-      "n": 62884,
-      "from": "2026-02-19T00:05:00+00:00",
-      "to": "2026-09-29T23:50:00+00:00",
-      "fromWindow": 1771459500,
-      "toWindow": 1790725800
+      "n": 6012,
+      "fromWindow": 1796230500,
+      "toWindow": 1798043700
     },
     "validation": {
-      "n": 13475,
-      "from": "2026-09-29T23:55:00+00:00",
-      "to": "2026-11-15T20:55:00+00:00",
-      "fromWindow": 1790726100,
-      "toWindow": 1794776100
+      "n": 1288,
+      "fromWindow": 1798044000,
+      "toWindow": 1798430100
     },
     "holdout": {
-      "n": 13476,
-      "from": "2026-11-15T21:00:00+00:00",
-      "to": "2027-01-01T16:00:00+00:00",
-      "fromWindow": 1794776400,
+      "n": 1289,
+      "fromWindow": 1798430400,
       "toWindow": 1798819200
     }
   },
   "sources": {
     "resolution": "Gamma eventMetadata.priceToBeat y finalPrice",
-    "btcPath": "Polymarket price-history TWAP60 cuando existe; si no, Binance BTCUSDT 1s como respaldo documentado",
-    "marketProbability": "data-api.polymarket.com/v2/trades, \u00faltimo fill del token Up en o antes del bloqueo",
-    "pnlPrice": "fill verificado, no ask ni libro"
+    "btcPath": "Solo historial TWAP60 p\u00fablico de Polymarket. Sin respaldo Binance.",
+    "marketProbability": "\u00faltimo fill del token Up en o antes de 180 s",
+    "pnlPrice": "fill verificado m\u00e1s comisi\u00f3n de titular $0.01",
+    "chainlink": "El stream Chainlink btc-usd-twap-60s exige credenciales. Se usa el historial p\u00fablico de Polymarket."
   },
-  "note": "Pesos del residuo sobre el mercado tras el walk-forward hist\u00f3rico. El aprendizaje en vivo sigue desde aqu\u00ed.",
-  "sha256": "86dfaaa4c7c644c24ec2ec39957ba68cbefb6cdbd536db983d0a221e76350bb9"
+  "holdout": {
+    "n": 1289,
+    "hitRate": 0.8223429014740109,
+    "marketHitRate": 0.8223429014740109,
+    "brier": 0.11538433992821197,
+    "marketBrier": 0.11533314993810016,
+    "pnlN": 850,
+    "pnlMean": -0.027365985615411773,
+    "marketPnlMean": -0.027365985615411773,
+    "sameSide": 0.9984484096198604,
+    "bootstrap": {
+      "draws": 800,
+      "blockDays": 1,
+      "hitLow": 0.8060512024825446,
+      "hitHigh": 0.8363072148952676,
+      "pnlLow": -0.05637212869395019,
+      "pnlHigh": -0.002762918893139543
+    },
+    "holdoutUsedForSelection": false
+  },
+  "note": "Reentrenado solo con ventanas TWAP verificadas. El aprendizaje en vivo sigue desde estos pesos.",
+  "sha256": "d05bb61f008ef5303d0c80d4d8bee7167d7ccb6ef30094da0cc08a326369090f"
 }

@@ -12,9 +12,19 @@ import math
 from typing import Any
 
 DEADLINE_S = 180
-DEFAULT_COMMIT_S = 90
-BUCKETS = list(range(0, DEADLINE_S + 1, 15))
+WINDOW_S = 300
+DEFAULT_COMMIT_S = 180
+BUCKETS = list(range(DEADLINE_S, WINDOW_S, 15))
 MIN_TIMING_WINDOWS = 8
+WAIT = "WAIT"
+
+
+def is_wait(side: Any) -> bool:
+    return side not in ("UP", "DOWN")
+
+
+def public_side(side: Any) -> str:
+    return side if side in ("UP", "DOWN") else WAIT
 
 
 def page_price(value: float | None) -> str | None:
@@ -31,17 +41,21 @@ def prices_match(left: float | None, right: float | None) -> bool:
 
 
 def commit_second(raw: Any) -> int:
+    """v2 decides at 180 s or later, never before. Earlier learned seconds are ignored."""
     try:
         second = int(raw)
     except (TypeError, ValueError):
         second = DEFAULT_COMMIT_S
-    return max(0, min(DEADLINE_S, second))
+    return max(DEADLINE_S, min(WINDOW_S - 1, second))
 
 
 def should_lock(elapsed: float, chosen: int, ready: bool) -> bool:
-    if elapsed >= DEADLINE_S:
+    if elapsed < DEADLINE_S or elapsed >= WINDOW_S:
+        return False
+    if bool(ready) and elapsed >= commit_second(chosen):
         return True
-    return bool(ready) and elapsed >= commit_second(chosen)
+    # Si faltan datos, se espera. En el último segundo se bloquea WAIT.
+    return elapsed >= WINDOW_S - 1
 
 
 def confidence_of(p_up: float | None, side: str) -> float | None:

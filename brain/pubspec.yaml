@@ -1,0 +1,13 @@
+name: five_tc_brain
+description: Motor de decisión 5TC, portable a Android, Windows y pruebas.
+publish_to: none
+version: 2.0.0
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  crypto: ^3.0.6
+
+dev_dependencies:
+  test: ^1.25.0

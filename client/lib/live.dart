@@ -1,0 +1,396 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'book_store.dart';
+
+import 'package:five_tc_brain/decide.dart';
+import 'package:five_tc_brain/gate.dart';
+import 'package:five_tc_brain/learn.dart';
+import 'package:five_tc_brain/model.dart';
+import 'package:five_tc_brain/postmortem.dart';
+import 'package:five_tc_brain/shadow.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Hosted web reads the collector API. Android and Windows fetch public sources
+/// and keep the collector, the lock, the post-mortem and the learner on the device.
+class LiveDesk {
+  Map<String, dynamic>? desk;
+  String? error;
+  List<double> weights = blankWeights();
+  int seen = 0;
+  bool modelOk = false;
+  final List<Map<String, dynamic>> _twap = [];
+  final List<Map<String, dynamic>> _resolved = [];
+  int? _bookSecond;
+
+  Future<void> loadModel(String jsonText, String sidecar) async {
+    final loaded = loadPretrained(jsonText, sidecar);
+    if (loaded == null) {
+      modelOk = false;
+      weights = blankWeights();
+      seen = 0;
+      return;
+    }
+    modelOk = true;
+    weights = loaded.weights;
+    seen = loaded.windowsLearned;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('learnedWeights');
+    final savedSeen = prefs.getInt('learnedSeen');
+    if (saved != null && savedSeen != null && savedSeen >= seen) {
+      final parsed = jsonDecode(saved);
+      if (parsed is List && parsed.length == 4) {
+        weights = parsed.map((item) => (item as num).toDouble()).toList();
+        seen = savedSeen;
+      }
+    }
+    final raw = prefs.getString('resolvedWindows');
+    if (raw != null) {
+      final parsed = jsonDecode(raw);
+      if (parsed is List) {
+        _resolved
+          ..clear()
+          ..addAll(parsed.whereType<Map>().map((item) => Map<String, dynamic>.from(item)));
+      }
+    }
+  }
+
+  Future<void> refresh() async {
+    if (kIsWeb) {
+      await _fromApi();
+      return;
+    }
+    await _standalone();
+  }
+
+  Future<void> _fromApi() async {
+    final res = await http.get(Uri.parse('/api/desk')).timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) throw StateError('api');
+    desk = jsonDecode(res.body) as Map<String, dynamic>;
+    error = null;
+  }
+
+  Future<void> _standalone() async {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    final start = now - (now % 300);
+    final elapsed = now - start;
+    await _resolvePrevious(start);
+    final beat = await _priceToBeat(start);
+    final live = await _liveTwap(start);
+    if (live != null) {
+      _twap.add({'t': now, 'p': live});
+      _twap.removeWhere((item) => (item['t'] as int) < now - 400);
+    }
+    final book = await _book(start);
+    final askUp = _num(book['up']?['ask']);
+    final askDown = _num(book['down']?['ask']);
+    final row = {
+      'bid_up': book['up']?['bid'],
+      'ask_up': askUp,
+      'bid_down': book['down']?['bid'],
+      'ask_down': askDown,
+      'price_to_beat': beat,
+      'spot': live,
+      'p_up': null,
+      'window_start': start,
+      'recorded_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    final market = marketProb(row);
+    final p = predict(weights, features(row), market, seen);
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'lock-$start';
+    var locked = prefs.getBool(key) ?? false;
+    var decision = prefs.getString('$key-side') ?? 'WAIT';
+    double? confidence = prefs.getDouble('$key-conf');
+    final ready = modelOk && beat != null && live != null && usableAsk(askUp) && usableAsk(askDown);
+    final shadow = sideIfEdge(p, askUp, askDown, seen) ?? 'WAIT';
+    if (!locked && shouldLock(elapsed.toDouble(), 180, ready)) {
+      final gate = evaluateGate(_resolved);
+      decision = gate['gateOpen'] == true && ready ? shadow : 'WAIT';
+      if (decision != 'UP' && decision != 'DOWN') decision = 'WAIT';
+      confidence = decision == 'WAIT' ? null : confidenceOf(p, decision);
+      locked = true;
+      await prefs.setBool(key, true);
+      await prefs.setString('$key-side', decision);
+      if (confidence != null) await prefs.setDouble('$key-conf', confidence);
+      await prefs.setString('$key-shadow', shadow);
+      await prefs.setDouble('$key-p', p);
+      if (market != null) await prefs.setDouble('$key-mkt', market);
+      if (askUp != null) await prefs.setDouble('$key-ask-up', askUp);
+      if (askDown != null) await prefs.setDouble('$key-ask-down', askDown);
+      await prefs.setInt('$key-elapsed', elapsed);
+    }
+    if (elapsed >= 180 && elapsed < 300 && _bookSecond != now) {
+      _bookSecond = now;
+      await _storeBook(start, elapsed, book);
+      await _storeShadow(start, elapsed, live, beat, askUp, askDown);
+      final lockedElapsed = prefs.getInt('$key-elapsed');
+      if (locked && lockedElapsed != null && elapsed >= lockedElapsed + 2 && prefs.getDouble('$key-lat-up') == null) {
+        if (askUp != null) await prefs.setDouble('$key-lat-up', askUp);
+        if (askDown != null) await prefs.setDouble('$key-lat-down', askDown);
+      }
+    }
+    desk = {
+      'livePrice': live,
+      'priceToBeat': beat,
+      'priceMatch': beat != null && live != null,
+      'priceSource': 'TWAP Chainlink de 60 s publicado por Polymarket',
+      'decision': readingNow(elapsed: elapsed, locked: locked, decision: decision),
+      'confidence': confidence,
+      'locked': locked,
+      'up': book['up'],
+      'down': book['down'],
+      'windows': prefs.getInt('windows') ?? _resolved.length,
+      'elapsed': elapsed,
+    };
+    error = modelOk ? null : 'El modelo preentrenado no pasó la comprobación SHA-256. La lectura queda en WAIT.';
+  }
+
+  Future<void> _resolvePrevious(int currentStart) async {
+    final prefs = await SharedPreferences.getInstance();
+    final previous = currentStart - 300;
+    final key = 'lock-$previous';
+    if (prefs.getBool(key) != true || prefs.getBool('$key-resolved') == true) return;
+    final outcome = await _outcome(previous);
+    if (outcome == null) return;
+    final shadow = prefs.getString('$key-shadow') ?? 'WAIT';
+    final p = prefs.getDouble('$key-p');
+    final market = prefs.getDouble('$key-mkt');
+    final askUp = prefs.getDouble('$key-ask-up');
+    final askDown = prefs.getDouble('$key-ask-down');
+    final report = postmortem(side: prefs.getString('$key-side') ?? 'WAIT', outcome: outcome, pUp: p, pMarket: market);
+    final row = {
+      'bid_up': null,
+      'ask_up': askUp,
+      'bid_down': null,
+      'ask_down': askDown,
+      'price_to_beat': null,
+      'spot': null,
+      'p_up': p,
+      'window_start': previous,
+      'recorded_at': DateTime.fromMillisecondsSinceEpoch((previous + (prefs.getInt('$key-elapsed') ?? 180)) * 1000, isUtc: true).toIso8601String(),
+    };
+    if (p != null) {
+      weights = adjustAfterResult(weights, features(row), market, outcome == 'UP' ? 1.0 : 0.0, seen, report['verdict'].toString());
+      seen += 1;
+    }
+    _resolved.add({
+      'outcome': outcome,
+      'p_learned': p,
+      'p_market': market,
+      'shadow_side': shadow,
+      'ask_up': askUp,
+      'ask_down': askDown,
+      'verdict': report['verdict'],
+      'latency_ask_up': prefs.getDouble('$key-lat-up'),
+      'latency_ask_down': prefs.getDouble('$key-lat-down'),
+    });
+    await prefs.setBool('$key-resolved', true);
+    await prefs.setInt('windows', _resolved.length);
+    await prefs.setString('resolvedWindows', jsonEncode(_resolved));
+    await prefs.setString('learnedWeights', jsonEncode(weights));
+    await prefs.setInt('learnedSeen', seen);
+  }
+
+  Future<void> _storeBook(int start, int elapsed, Map<String, dynamic> book) async {
+    try {
+      await storeBook(start, elapsed, book);
+    } catch (_) {}
+  }
+
+  Future<void> _storeShadow(int start, int elapsed, double? live, double? beat, double? askUp, double? askDown) async {
+    final secsLeft = max(0, 300 - elapsed).toDouble();
+    final recent = _twap.where((item) => (item['t'] as int) > (start + 300 - 60)).toList();
+    final sum = recent.fold<double>(0, (total, item) => total + (item['p'] as num).toDouble());
+    final sigma = _sigma();
+    final pTwap = twapFinalProbability(
+      price: live,
+      strike: beat,
+      sigma1m: sigma,
+      secsLeft: secsLeft,
+      observedSum: recent.isEmpty ? null : sum,
+      observedN: recent.length,
+    );
+    final p15 = await _horizon('btc-updown-15m-${_align(900)}');
+    final p1h = await _horizon('btc-updown-1h-${_align(3600)}');
+    double? p5;
+    if (askUp != null && askDown != null && askUp + askDown > 0) {
+      p5 = askUp / (askUp + askDown);
+    } else if (askUp != null) {
+      p5 = askUp;
+    } else if (askDown != null) {
+      p5 = 1 - askDown;
+    }
+    final cross = crossHorizon(p5, p15, p1h);
+    try {
+      await storeShadow(start, {
+        'pTwap': pTwap,
+        'cross': cross,
+        'elapsed': elapsed,
+      });
+    } catch (_) {}
+  }
+
+  double? _sigma() {
+    if (_twap.length < 8) return null;
+    final values = _twap.map((item) => (item['p'] as num).toDouble()).toList();
+    final mean = values.reduce((a, b) => a + b) / values.length;
+    final variance = values.map((v) => (v - mean) * (v - mean)).reduce((a, b) => a + b) / (values.length - 1);
+    return sqrt(variance);
+  }
+
+  int _align(int step) {
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    return now - (now % step);
+  }
+
+  Future<double?> _horizon(String slug) async {
+    try {
+      final payload = await _gamma(slug);
+      if (payload == null) return null;
+      final markets = payload['markets'];
+      if (markets is! List || markets.isEmpty) return null;
+      final market = markets.first as Map;
+      final prices = jsonDecode(market['outcomePrices'].toString());
+      final outcomes = jsonDecode(market['outcomes'].toString());
+      if (prices is! List || outcomes is! List) return null;
+      for (var i = 0; i < outcomes.length && i < prices.length; i++) {
+        if (outcomes[i].toString().toLowerCase() == 'up') return _num(prices[i]);
+      }
+      return prices.isEmpty ? null : _num(prices.first);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _outcome(int start) async {
+    try {
+      final payload = await _gamma('btc-updown-5m-$start');
+      if (payload == null) return null;
+      final markets = payload['markets'];
+      if (markets is! List || markets.isEmpty) return null;
+      final market = markets.first as Map;
+      if (market['closed'] != true && market['umaResolutionStatus']?.toString() != 'resolved') {
+        final prices = jsonDecode(market['outcomePrices']?.toString() ?? '[]');
+        if (prices is! List || prices.length < 2) return null;
+        final up = _num(prices[0]);
+        final down = _num(prices[1]);
+        if (up == null || down == null || (up < 0.99 && down < 0.99)) return null;
+      }
+      final prices = jsonDecode(market['outcomePrices'].toString());
+      final outcomes = jsonDecode(market['outcomes'].toString());
+      if (prices is! List || outcomes is! List) return null;
+      var best = 0;
+      for (var i = 1; i < prices.length; i++) {
+        if ((_num(prices[i]) ?? 0) > (_num(prices[best]) ?? 0)) best = i;
+      }
+      final side = outcomes[best].toString().toUpperCase();
+      return side == 'UP' || side == 'DOWN' ? side : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _gamma(String slug) async {
+    final res = await http.get(Uri.parse('https://gamma-api.polymarket.com/events?slug=$slug')).timeout(const Duration(seconds: 8));
+    final payload = jsonDecode(res.body);
+    if (payload is! List || payload.isEmpty || payload.first is! Map) return null;
+    return Map<String, dynamic>.from(payload.first as Map);
+  }
+
+  Future<double?> _priceToBeat(int start) async {
+    final payload = await _gamma('btc-updown-5m-$start');
+    final meta = payload?['eventMetadata'];
+    if (meta is Map && meta['priceToBeat'] != null) return _num(meta['priceToBeat']);
+    return null;
+  }
+
+  Future<double?> _liveTwap(int start) async {
+    final uri = Uri.https('polymarket.com', '/api/crypto/price-history', {
+      'symbol': 'BTC',
+      'eventStartTime': DateTime.fromMillisecondsSinceEpoch(start * 1000, isUtc: true).toIso8601String(),
+      'twapEnabled': 'true',
+      'twapLookbackSeconds': '60',
+      'variant': 'fiveminute',
+    });
+    final res = await http.get(uri).timeout(const Duration(seconds: 8));
+    final payload = jsonDecode(res.body);
+    if (payload is! List || payload.isEmpty) return null;
+    return _num(payload.last['value']);
+  }
+
+  Future<Map<String, dynamic>> _book(int start) async {
+    final payload = await _gamma('btc-updown-5m-$start');
+    if (payload == null) return {};
+    final markets = payload['markets'];
+    if (markets is! List || markets.isEmpty) return {};
+    final market = markets.first as Map;
+    final tokens = jsonDecode(market['clobTokenIds']?.toString() ?? market['positionIds'].toString());
+    final outcomes = jsonDecode(market['outcomes'].toString());
+    final out = <String, dynamic>{};
+    for (var i = 0; i < outcomes.length && i < tokens.length; i++) {
+      final book = await http.get(Uri.parse('https://clob.polymarket.com/book?token_id=${tokens[i]}')).timeout(const Duration(seconds: 8));
+      final data = jsonDecode(book.body) as Map;
+      out[outcomes[i].toString().toLowerCase()] = {
+        'bid': _best(data['bids'], true),
+        'ask': _best(data['asks'], false),
+        'bidSize': _bestSize(data['bids'], true),
+        'askSize': _bestSize(data['asks'], false),
+        'bids': _levels(data['bids']),
+        'asks': _levels(data['asks']),
+      };
+    }
+    return out;
+  }
+
+  List<List<double>> _levels(dynamic levels) {
+    if (levels is! List) return [];
+    final out = <List<double>>[];
+    for (final level in levels) {
+      if (level is! Map) continue;
+      final price = _num(level['price']);
+      final size = _num(level['size'] ?? level['quantity']) ?? 0;
+      if (price == null || price <= 0) continue;
+      out.add([price, size < 0 ? 0 : size]);
+    }
+    return out;
+  }
+
+  double? _best(dynamic levels, bool bid) {
+    final rows = _levels(levels);
+    if (rows.isEmpty) return null;
+    var best = rows.first[0];
+    for (final row in rows) {
+      if (bid ? row[0] > best : row[0] < best) best = row[0];
+    }
+    return best;
+  }
+
+  double? _bestSize(dynamic levels, bool bid) {
+    final price = _best(levels, bid);
+    if (price == null) return null;
+    for (final row in _levels(levels)) {
+      if (row[0] == price) return row[1];
+    }
+    return null;
+  }
+
+  double? _num(dynamic value) {
+    if (value == null) return null;
+    return value is num ? value.toDouble() : double.tryParse(value.toString());
+  }
+}
+
+/// Public context for a device that is not reading the hosted API.
+Future<Map<String, dynamic>?> fetchPublicJson(Uri uri) async {
+  try {
+    final res = await http.get(uri).timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) return null;
+    final decoded = jsonDecode(res.body);
+    return decoded is Map<String, dynamic> ? decoded : null;
+  } catch (_) {
+    return null;
+  }
+}

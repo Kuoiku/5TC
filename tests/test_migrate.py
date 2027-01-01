@@ -106,10 +106,10 @@ class MigrateTests(unittest.TestCase):
     def test_ticks_keep_recording_after_the_lock(self):
         source = Path(__file__).resolve().parents[1].joinpath("server.py").read_text(encoding="utf-8")
         desk = Path(__file__).resolve().parents[1].joinpath("lib/desk.mjs").read_text(encoding="utf-8")
-        self.assertIn("if elapsed <= decide.DEADLINE_S and barrier.get(\"livePrice\") is not None:", source)
-        self.assertNotIn("if not already_locked and elapsed <= decide.DEADLINE_S", source)
-        self.assertIn("if (elapsed <= DEADLINE_S && barrier.livePrice != null)", desk)
-        self.assertNotIn("if (!already && elapsed <= DEADLINE_S && barrier.livePrice != null)", desk)
+        self.assertIn("if elapsed < decide.WINDOW_S and barrier.get(\"livePrice\") is not None:", source)
+        self.assertIn("if elapsed >= decide.DEADLINE_S and elapsed < decide.WINDOW_S:", source)
+        self.assertIn("if (elapsed < WINDOW_S && barrier.livePrice != null)", desk)
+        self.assertIn("if (elapsed >= DEADLINE_S && elapsed < WINDOW_S)", desk)
 
 
 if __name__ == "__main__":
