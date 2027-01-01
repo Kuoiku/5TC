@@ -89,6 +89,50 @@ def cross_horizon(p5: float | None, p15: float | None, p1h: float | None) -> dic
     }
 
 
+def idea_rows(rows: list[dict[str, Any]], side_key: str, prob_key: str) -> list[dict[str, Any]]:
+    """Turn resolved shadow rows into the same shape the public gate scores."""
+    out = []
+    for row in rows:
+        if row.get("outcome") not in ("UP", "DOWN"):
+            continue
+        prob = row.get(prob_key)
+        if prob is None:
+            continue
+        side = row.get(side_key)
+        out.append({
+            "outcome": row["outcome"],
+            "p_learned": float(prob),
+            "p_market": row.get("p_market"),
+            "shadow_side": side if side in ("UP", "DOWN") else "ABSTENERSE",
+            "ask_up": row.get("ask_up"),
+            "ask_down": row.get("ask_down"),
+        })
+    return out
+
+
+def promoted_side(
+    model_gate_open: bool,
+    model_side: str,
+    twap_rows: list[dict[str, Any]],
+    cross_rows: list[dict[str, Any]],
+    twap_side: str | None,
+    cross_side: str | None,
+) -> str:
+    """Ideas stay in shadow unless the current public gate opens on their own bets."""
+    if model_gate_open:
+        return model_side if model_side in ("UP", "DOWN") else "WAIT"
+    opened = []
+    if learn.evaluate(idea_rows(twap_rows, "twap_side", "p_twap")).get("gateOpen") and twap_side in ("UP", "DOWN"):
+        opened.append(twap_side)
+    if learn.evaluate(idea_rows(cross_rows, "cross_side", "p_cross")).get("gateOpen") and cross_side in ("UP", "DOWN"):
+        opened.append(cross_side)
+    if len(opened) == 1:
+        return opened[0]
+    if len(opened) == 2 and opened[0] == opened[1]:
+        return opened[0]
+    return "WAIT"
+
+
 def shadow_gate(pnls: list[float], hits: int) -> dict[str, Any]:
     """Same shape as the public gate: CI above zero and enough sample."""
     n = len(pnls)

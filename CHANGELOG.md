@@ -8,6 +8,7 @@
 - La comisión interna de titular es 0,01 USD por contrato de 1 USD.
 - Política y privacidad se acepta una vez en cada aparato. Learn explica cada dato.
 - El APK y el ZIP de Windows se publican en la release v2.0.
+- Las ideas de TWAP final, fuente de precio y horizontes 15m/1h se guardan y se puntúan en sombra. Solo pueden cambiar UP o DOWN si abren la misma puerta pública.
 
 ## v1.11 — 2027-01-01
 

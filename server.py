@@ -1119,6 +1119,10 @@ def resolve_window(start: int) -> None:
                    WHERE window_start=? AND final_price IS NULL""",
                 (final, "gamma-eventMetadata", outcome, start),
             )
+        con.execute(
+            "UPDATE shadow_log SET outcome=? WHERE window_start=? AND outcome IS NULL",
+            (outcome, start),
+        )
 
 
 def _shadow_from_forecast(p_learned: float | None, ask_up: float | None, ask_down: float | None, seen: int) -> str:
@@ -1279,6 +1283,8 @@ def record_paper_window() -> None:
     p_learned = learn.predict(weights, feats, p_market, seen)
     shadow_now = _shadow_from_forecast(p_learned, ask_up, ask_down, seen)
     side_now = shadow_now if stats_gate else "WAIT"
+    if not stats_gate and elapsed >= decide.DEADLINE_S and elapsed < decide.WINDOW_S:
+        side_now = _idea_side(barrier, ask_up, ask_down, p_market)
     asks_ready = ask_up is not None and ask_down is not None and 0.05 <= ask_up <= 0.95 and 0.05 <= ask_down <= 0.95
     ready = bool(barrier.get("official") and barrier.get("livePrice") is not None and barrier.get("priceToBeat") is not None and asks_ready)
     chosen = current_commit_second()
@@ -1429,6 +1435,52 @@ def _horizon_prob(slug: str) -> float | None:
         if str(outcome).lower() == "up":
             return _as_float(price)
     return _as_float(prices[0]) if prices else None
+
+
+def _shadow_history() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    with database() as con:
+        rows = con.execute(
+            """SELECT COALESCE(s.outcome, w.outcome) AS outcome, s.p_twap, s.twap_side, s.cross_side, w.ask_up, w.ask_down, w.p_up
+               FROM shadow_log s JOIN window_log w ON w.window_start=s.window_start
+               WHERE COALESCE(s.outcome, w.outcome) IN ('UP','DOWN')
+               ORDER BY s.window_start ASC"""
+        ).fetchall()
+    twap_rows = []
+    cross_rows = []
+    for row in rows:
+        market = None
+        if row["ask_up"] is not None and row["ask_down"] is not None and (row["ask_up"] + row["ask_down"]) > 0:
+            market = float(row["ask_up"]) / (float(row["ask_up"]) + float(row["ask_down"]))
+        base = {
+            "outcome": row["outcome"],
+            "p_market": market,
+            "ask_up": row["ask_up"],
+            "ask_down": row["ask_down"],
+        }
+        twap_rows.append({**base, "p_twap": row["p_twap"], "twap_side": row["twap_side"]})
+        # The cross idea has a side, not its own probability. Score it against the market price.
+        cross_rows.append({**base, "p_cross": market, "cross_side": row["cross_side"]})
+    return twap_rows, cross_rows
+
+
+def _idea_side(barrier: dict[str, Any], ask_up: float | None, ask_down: float | None, p_market: float | None) -> str:
+    secs_left = max(0, decide.WINDOW_S - max(0, int(time.time()) - int(barrier["windowStart"])))
+    p_twap = shadow.twap_final_probability(
+        barrier.get("livePrice"), barrier.get("priceToBeat"), barrier.get("sigma1m"), secs_left,
+        barrier.get("avgSoFar"), 1 if barrier.get("avgSoFar") else 0,
+    )
+    twap_side = None
+    if p_twap is not None and ask_up is not None and ask_down is not None:
+        twap_side = learn.side_if_edge(p_twap, ask_up, ask_down, 0) or "WAIT"
+    now = int(time.time())
+    p15 = _horizon_prob("btc-updown-15m-" + str(now - (now % 900)))
+    p1h = _horizon_prob("btc-updown-1h-" + str(now - (now % 3600)))
+    p5 = p_market
+    if p5 is None and ask_up is not None and ask_down is not None and (ask_up + ask_down) > 0:
+        p5 = ask_up / (ask_up + ask_down)
+    cross = shadow.cross_horizon(p5, p15, p1h)
+    twap_rows, cross_rows = _shadow_history()
+    return shadow.promoted_side(False, "WAIT", twap_rows, cross_rows, twap_side, cross.get("side"))
 
 
 def record_shadow(start: int, elapsed: float, barrier: dict[str, Any], ask_up: float | None, ask_down: float | None) -> None:

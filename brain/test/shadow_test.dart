@@ -16,6 +16,18 @@ void main() {
     expect(crossHorizon(0.55, 0.54, 0.53)['side'], isNull);
   });
 
+  test('a short shadow sample cannot open the public gate', () {
+    final rows = List.generate(12, (_) => {
+          'outcome': 'UP',
+          'p_learned': 0.8,
+          'p_market': 0.55,
+          'shadow_side': 'UP',
+          'ask_up': 0.5,
+          'ask_down': 0.5,
+        });
+    expect(evaluateGate(rows)['gateOpen'], isFalse);
+  });
+
   test('public gate stays closed on a short sample', () {
     final rows = List.generate(10, (_) => {
           'outcome': 'UP',

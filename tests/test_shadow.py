@@ -22,6 +22,21 @@ class ShadowTests(unittest.TestCase):
         opened = shadow.shadow_gate([0.2] * 40, 36)
         self.assertTrue(opened["gateOpen"])
 
+    def test_ideas_do_not_change_the_public_side_on_a_short_sample(self):
+        rows = [{
+            "outcome": "UP",
+            "p_twap": 0.8,
+            "twap_side": "UP",
+            "p_market": 0.55,
+            "ask_up": 0.5,
+            "ask_down": 0.5,
+            "p_cross": 0.55,
+            "cross_side": "UP",
+        }] * 12
+        side = shadow.promoted_side(False, "WAIT", rows, rows, "UP", "UP")
+        self.assertEqual(side, "WAIT")
+        self.assertEqual(shadow.promoted_side(True, "DOWN", rows, rows, "UP", "UP"), "DOWN")
+
 
 if __name__ == "__main__":
     unittest.main()

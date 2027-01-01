@@ -109,6 +109,9 @@ class LiveDesk {
     if (!locked && shouldLock(elapsed.toDouble(), 180, ready)) {
       final gate = evaluateGate(_resolved);
       decision = gate['gateOpen'] == true && ready ? shadow : 'WAIT';
+      if (decision == 'WAIT' && ready) {
+        decision = await _ideaDecision(live, beat, askUp, askDown);
+      }
       if (decision != 'UP' && decision != 'DOWN') decision = 'WAIT';
       confidence = decision == 'WAIT' ? null : confidenceOf(p, decision);
       locked = true;
@@ -186,6 +189,10 @@ class LiveDesk {
       'verdict': report['verdict'],
       'latency_ask_up': prefs.getDouble('$key-lat-up'),
       'latency_ask_down': prefs.getDouble('$key-lat-down'),
+      'p_twap': prefs.getDouble('$key-ptwap'),
+      'twap_side': prefs.getString('$key-twap-side'),
+      'cross_side': prefs.getString('$key-cross-side'),
+      'p_cross': market,
     });
     await prefs.setBool('$key-resolved', true);
     await prefs.setInt('windows', _resolved.length);
@@ -224,13 +231,63 @@ class LiveDesk {
       p5 = 1 - askDown;
     }
     final cross = crossHorizon(p5, p15, p1h);
+    final twapSide = pTwap == null || askUp == null || askDown == null ? null : (sideIfEdge(pTwap, askUp, askDown, 0) ?? 'WAIT');
+    final prefs = await SharedPreferences.getInstance();
+    if (pTwap != null) await prefs.setDouble('lock-$start-ptwap', pTwap);
+    if (twapSide != null) await prefs.setString('lock-$start-twap-side', twapSide);
+    if (cross['side'] != null) await prefs.setString('lock-$start-cross-side', cross['side'].toString());
     try {
       await storeShadow(start, {
         'pTwap': pTwap,
+        'twapSide': twapSide,
         'cross': cross,
         'elapsed': elapsed,
       });
     } catch (_) {}
+  }
+
+  Future<String> _ideaDecision(double? live, double? beat, double? askUp, double? askDown) async {
+    final twapRows = _resolved.where((row) => row['p_twap'] != null).map((row) => {
+          'outcome': row['outcome'],
+          'p_learned': row['p_twap'],
+          'p_market': row['p_market'],
+          'shadow_side': row['twap_side'] == 'UP' || row['twap_side'] == 'DOWN' ? row['twap_side'] : 'WAIT',
+          'ask_up': row['ask_up'],
+          'ask_down': row['ask_down'],
+        }).toList();
+    final crossRows = _resolved.where((row) => row['p_cross'] != null).map((row) => {
+          'outcome': row['outcome'],
+          'p_learned': row['p_cross'],
+          'p_market': row['p_market'],
+          'shadow_side': row['cross_side'] == 'UP' || row['cross_side'] == 'DOWN' ? row['cross_side'] : 'WAIT',
+          'ask_up': row['ask_up'],
+          'ask_down': row['ask_down'],
+        }).toList();
+    final opened = <String>[];
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    final start = now - (now % 300);
+    final secsLeft = max(0, 300 - (now - start)).toDouble();
+    final recent = _twap.where((item) => (item['t'] as int) > (start + 300 - 60)).toList();
+    final sum = recent.fold<double>(0, (total, item) => total + (item['p'] as num).toDouble());
+    final pTwap = twapFinalProbability(
+      price: live,
+      strike: beat,
+      sigma1m: _sigma(),
+      secsLeft: secsLeft,
+      observedSum: recent.isEmpty ? null : sum,
+      observedN: recent.length,
+    );
+    final twapSide = pTwap == null ? null : sideIfEdge(pTwap, askUp, askDown, 0);
+    if (evaluateGate(twapRows)['gateOpen'] == true && (twapSide == 'UP' || twapSide == 'DOWN')) opened.add(twapSide!);
+    double? p5;
+    if (askUp != null && askDown != null && askUp + askDown > 0) p5 = askUp / (askUp + askDown);
+    final p15 = await _horizon('btc-updown-15m-${_align(900)}');
+    final p1h = await _horizon('btc-updown-1h-${_align(3600)}');
+    final crossSide = crossHorizon(p5, p15, p1h)['side']?.toString();
+    if (evaluateGate(crossRows)['gateOpen'] == true && (crossSide == 'UP' || crossSide == 'DOWN')) opened.add(crossSide!);
+    if (opened.length == 1) return opened.first;
+    if (opened.length == 2 && opened[0] == opened[1]) return opened.first;
+    return 'WAIT';
   }
 
   double? _sigma() {
