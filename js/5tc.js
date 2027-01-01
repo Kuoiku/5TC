@@ -907,7 +907,7 @@
         ? 'Calibración: ' + filledModel.map(b => b.bucket + ' n=' + b.n + ' pred ' + (b.meanPredicted * 100).toFixed(0) + '% obs ' + (b.observedUp * 100).toFixed(0) + '%').join(' · ')
         : 'Calibración del modelo: todavía no hay ventanas aprendidas.') + ' · ' + gate;
     }
-    if ($('modelUpdated')) $('modelUpdated').textContent = 'Última actualización: ' + (model.updatedAt || '—') + (valid(model.brier) ? ' · Brier modelo ' + model.brier.toFixed(3) : '') + (valid(model.marketBrier) ? ' · Brier mercado ' + model.marketBrier.toFixed(3) : '');
+    if ($('modelUpdated')) $('modelUpdated').textContent = 'Última actualización: ' + (model.updatedAt || '—') + (valid(model.brier) ? ' · Brier modelo ' + model.brier.toFixed(3) : '') + (valid(model.marketBrier) ? ' · Brier mercado ' + model.marketBrier.toFixed(3) : '') + (model.modelHash ? ' · modelo ' + String(model.modelHash).slice(0, 12) : '');
     const board = p.board || {};
     if ($('lessonSummary')) {
       const lessons = board.lessons || [];

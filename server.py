@@ -61,6 +61,7 @@ PORT = int(os.environ.get("PORT", "8000"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 ADMIN_SECRET = os.environ.get("ADMIN_SESSION_SECRET", "")
+ADMIN_SESSION_VERSION = os.environ.get("ADMIN_SESSION_VERSION", "1")
 SMTP_HOST = os.environ.get("SMTP_HOST", "")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USER = os.environ.get("SMTP_USER", "")
@@ -69,7 +70,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "1.10"
+APP_VERSION = "1.11"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -250,6 +251,10 @@ def initialize_db() -> None:
             heartbeat_at REAL NOT NULL
         )""")
         con.execute("INSERT OR IGNORE INTO collector_lease(id, owner, heartbeat_at) VALUES (1, '', 0)")
+        present = {row[1] for row in con.execute("PRAGMA table_info(window_log)")}
+        if "missed" not in present:
+            con.execute("ALTER TABLE window_log ADD COLUMN missed INTEGER NOT NULL DEFAULT 0")
+        seed_pretrained(con)
 
 
 def visitor_salt() -> bytes:
@@ -338,14 +343,50 @@ def binance_futures(path: str) -> Any:
     raise last_error or RuntimeError("Futuros no disponibles")
 
 
-def http_json(url: str, timeout: int = 9) -> Any:
+HTTP_TIMEOUT_S = 4.0
+HTTP_RETRIES = 3
+
+
+def _http_json_once(url: str, timeout: float) -> Any:
     request = urllib.request.Request(url, headers={
-        "User-Agent": "5TC-BTC-Decision-Desk/1.0 (+public market-data client)",
+        "User-Agent": "5TC-BTC-Decision-Desk/1.11 (+public market-data client)",
         "Accept": "application/json, text/plain;q=0.9, */*;q=0.8",
     })
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        raw = response.read(4_000_000)
-    return json.loads(raw.decode("utf-8"))
+    box: dict[str, Any] = {}
+
+    def worker() -> None:
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                raw = response.read(4_000_000)
+            box["value"] = json.loads(raw.decode("utf-8"))
+        except Exception as exc:
+            box["error"] = exc
+
+    thread = threading.Thread(target=worker, name="http-json", daemon=True)
+    thread.start()
+    thread.join(timeout + 0.6)
+    if thread.is_alive():
+        raise TimeoutError("la petición no terminó a tiempo")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def http_json(url: str, timeout: int = 4) -> Any:
+    """Short timeout, a hard deadline, and fast retries. A hung handshake cannot stall the collector."""
+    budget = min(float(timeout), HTTP_TIMEOUT_S)
+    last: Exception | None = None
+    for attempt in range(HTTP_RETRIES):
+        try:
+            return _http_json_once(url, budget)
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code < 500 and exc.code != 429:
+                raise
+        except Exception as exc:
+            last = exc
+        time.sleep(0.12 * (attempt + 1))
+    raise last or RuntimeError("sin respuesta")
 
 
 def _gdelt_news_blocking() -> dict[str, Any]:
@@ -1093,6 +1134,54 @@ def current_commit_second() -> int:
     return decide.commit_second(None if not row else row[0])
 
 
+def pretrained_meta() -> dict[str, Any]:
+    path = ROOT / "model" / "pretrained.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def seed_pretrained(con: sqlite3.Connection) -> None:
+    """Load the shipped walk-forward weights when this database has learned less."""
+    path = ROOT / "model" / "pretrained.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    weights = payload.get("weights")
+    learned = payload.get("windowsLearned")
+    if not isinstance(weights, list) or len(weights) != learn.FEATURE_COUNT:
+        return
+    expected = payload.get("sha256")
+    if expected:
+        body = {key: payload[key] for key in payload if key != "sha256"}
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        if digest != expected:
+            print("modelo preentrenado: el hash SHA-256 no coincide; no se carga", flush=True)
+            return
+    try:
+        learned_n = int(learned)
+    except (TypeError, ValueError):
+        return
+    row = con.execute("SELECT windows_learned FROM model_state WHERE id=1").fetchone()
+    if row and int(row["windows_learned"]) >= learned_n:
+        return
+    con.execute(
+        """INSERT INTO model_state(id, weights, windows_learned, updated_at) VALUES (1,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at""",
+        (learn.dumps([float(x) for x in weights]), learned_n, learn.utc_now()),
+    )
+    timing = con.execute("SELECT samples FROM timing_state WHERE id=1").fetchone()
+    commit = payload.get("commitSecond")
+    if timing is None and commit is not None:
+        con.execute(
+            """INSERT INTO timing_state(id, commit_second, samples, reason, updated_at) VALUES (1,?,?,?,?)""",
+            (decide.commit_second(commit), 0, "Segundo elegido en el backlearning histórico por P&L tras comisión.", learn.utc_now()),
+        )
+
+
 def claim_collector_lease() -> bool:
     """Only one process records a window at a time. The holder renews the lease."""
     now = time.time()
@@ -1234,7 +1323,7 @@ def paper_rows() -> list[sqlite3.Row]:
             """SELECT window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down, bid_up, bid_down,
                       spread_up, candidate, decision, outcome, resolved_at, resolution_source, price_to_beat, final_price,
                       locked, decision_elapsed, confidence, live_price, shadow_side
-               FROM window_log ORDER BY window_start DESC"""
+               FROM window_log WHERE COALESCE(missed, 0)=0 ORDER BY window_start DESC"""
         ).fetchall()
 
 
@@ -1603,6 +1692,9 @@ def model_summary() -> dict[str, Any]:
     stats = learn.evaluate([dict(row) for row in rows])
     stats["updatedAt"] = None if not state else state["updated_at"]
     stats["windowsLearned"] = int(state["windows_learned"]) if state else stats["windowsLearned"]
+    meta = pretrained_meta()
+    stats["modelVersion"] = meta.get("algorithmVersion")
+    stats["modelHash"] = meta.get("sha256")
     current = None
     try:
         with database() as con:
@@ -1640,13 +1732,13 @@ def sync_learner() -> None:
         rows = con.execute(
             """SELECT window_start, recorded_at, strike, price_to_beat, spot, p_up, ask_up, ask_down,
                       bid_up, bid_down, spread_up, outcome, decision, locked, confidence,
-                      decision_elapsed, live_price, final_price, features
+                      decision_elapsed, live_price, final_price, features, missed
                FROM window_log ORDER BY window_start ASC"""
         ).fetchall()
         changed = False
         for row in rows:
             item = dict(row)
-            if not item.get("locked"):
+            if not item.get("locked") or item.get("missed"):
                 continue
             forecast = con.execute(
                 "SELECT learned_at, features FROM model_forecast WHERE window_start=?",
@@ -1785,7 +1877,7 @@ def sync_learner() -> None:
 
 def _refresh_timing(con: sqlite3.Connection) -> None:
     resolved = con.execute(
-        "SELECT window_start, outcome FROM window_log WHERE outcome IN ('UP','DOWN') ORDER BY window_start ASC"
+        "SELECT window_start, outcome FROM window_log WHERE outcome IN ('UP','DOWN') AND COALESCE(missed, 0)=0 ORDER BY window_start ASC"
     ).fetchall()
     samples = []
     for row in resolved:
@@ -1813,20 +1905,128 @@ def _refresh_timing(con: sqlite3.Connection) -> None:
     )
 
 
+COLLECTOR_BEAT = time.time()
+COLLECTOR_LOG_AT = 0.0
+LOOP_THREAD: threading.Thread | None = None
+
+
+def official_resolution(start: int) -> tuple[str | None, str | None, float | None, float | None]:
+    official = official_window(start)
+    final = official.get("finalPrice")
+    beat = official.get("priceToBeat")
+    if final is not None and beat is not None:
+        return ("UP" if final >= beat else "DOWN"), "gamma-eventMetadata", final, beat
+    payload = gamma_events("btc-updown-5m-" + str(start))
+    if payload:
+        markets = payload[0].get("markets") or []
+        if markets:
+            outcome = _outcome_from_market(markets[0])
+            if outcome:
+                return outcome, "gamma-outcomePrices", final, beat
+    return None, None, final, beat
+
+
+def backfill_missed_windows(budget_s: float = 1.6) -> int:
+    """Fill resolved windows the live loop never locked. They do not count as decisions."""
+    deadline = time.time() + budget_s
+    now = int(time.time())
+    current = now - (now % 300)
+    floor = current - 7 * 86400
+    with database() as con:
+        bounds = con.execute(
+            "SELECT MIN(window_start), MAX(window_start) FROM window_log WHERE COALESCE(missed, 0)=0"
+        ).fetchone()
+        if not bounds or bounds[0] is None:
+            return 0
+        floor = max(floor, int(bounds[0]))
+        have = {
+            int(row[0])
+            for row in con.execute(
+                "SELECT window_start FROM window_log WHERE window_start>=? AND window_start<?",
+                (floor, current),
+            )
+        }
+    filled = 0
+    start = floor
+    while start < current and time.time() < deadline:
+        if start not in have:
+            try:
+                outcome, source, final, beat = official_resolution(start)
+            except Exception:
+                start += 300
+                continue
+            if outcome:
+                with database() as con:
+                    con.execute(
+                        """INSERT OR IGNORE INTO window_log(
+                            window_start, recorded_at, strike, strike_source, decision, outcome, resolved_at,
+                            resolution_source, price_to_beat, final_price, locked, shadow_side, missed
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,1,'ABSTENERSE',1)""",
+                        (
+                            start, utc_iso(), beat, "gamma-backfill", "ABSTENERSE", outcome, utc_iso(),
+                            "missed-no-decision:" + (source or "gamma"), beat, final,
+                        ),
+                    )
+                filled += 1
+        start += 300
+    return filled
+
+
+def collector_log(message: str) -> None:
+    print(time.strftime("%H:%M:%S", time.gmtime()) + " UTC · " + message, flush=True)
+
+
+def collector_cycle() -> None:
+    refresh_twap_samples()
+    record_paper_window()
+    if claim_collector_lease():
+        filled = backfill_missed_windows()
+        sync_learner()
+        write_paper_csv()
+        if filled:
+            collector_log(f"ventanas perdidas rellenadas sin decisión: {filled}")
+    now = int(time.time())
+    mark_paper_cron(now - (now % 300))
+    notify_milestones()
+
+
 def background_loop() -> None:
+    global COLLECTOR_BEAT, COLLECTOR_LOG_AT
     while True:
+        started = time.time()
         try:
-            refresh_twap_samples()
-            record_paper_window()
-            if claim_collector_lease():
-                sync_learner()
-                write_paper_csv()
-            now = int(time.time())
-            mark_paper_cron(now - (now % 300))
-            notify_milestones()
-        except Exception:
-            pass
+            collector_cycle()
+        except Exception as exc:
+            collector_log("collector: " + str(exc)[:180])
+        COLLECTOR_BEAT = time.time()
+        if COLLECTOR_BEAT - COLLECTOR_LOG_AT >= 60:
+            try:
+                with database() as con:
+                    recorded = con.execute("SELECT COUNT(*) FROM window_log WHERE COALESCE(missed, 0)=0").fetchone()[0]
+                    missed = con.execute("SELECT COUNT(*) FROM window_log WHERE COALESCE(missed, 0)=1").fetchone()[0]
+                collector_log(f"latido · grabadas {recorded} · perdidas sin decisión {missed}")
+            except Exception as exc:
+                collector_log("latido: " + str(exc)[:120])
+            COLLECTOR_LOG_AT = COLLECTOR_BEAT
+        if time.time() - started > 12:
+            collector_log(f"ciclo lento: {time.time() - started:.1f}s")
         time.sleep(2)
+
+
+def watchdog_loop() -> None:
+    global LOOP_THREAD, COLLECTOR_BEAT
+    while True:
+        time.sleep(8)
+        age = time.time() - COLLECTOR_BEAT
+        alive = LOOP_THREAD is not None and LOOP_THREAD.is_alive()
+        if age <= 45 and alive:
+            continue
+        collector_log(f"watchdog: sin latido desde hace {age:.0f}s; el bucle {'sigue vivo' if alive else 'se detuvo'}")
+        if not alive:
+            LOOP_THREAD = threading.Thread(target=background_loop, name="paper-twap", daemon=True)
+            LOOP_THREAD.start()
+            COLLECTOR_BEAT = time.time()
+            collector_log("watchdog: bucle del colector reiniciado")
 
 
 def enqueue_comment_email(comment_id: int, name: str, email: str, message: str, created_at: str) -> None:
@@ -1855,6 +2055,12 @@ def constant_str_eq(left: str, right: str) -> bool:
 
 def admin_secret_ok() -> bool:
     return bool(ADMIN_SECRET) and len(ADMIN_SECRET) >= MIN_ADMIN_SECRET_LEN and ADMIN_SECRET != "GENERA_UN_SECRETO_ALEATORIO_DE_32_O_MAS_CARACTERES"
+
+
+def session_signature(expiry_s: str, secret: str | None = None) -> str:
+    key = (ADMIN_SECRET if secret is None else secret).encode()
+    message = f"{expiry_s}|{ADMIN_SESSION_VERSION}".encode()
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
 def admin_password_ok() -> bool:
@@ -1919,7 +2125,7 @@ def send_comment_email(name: str, email: str, message: str, created_at: str) -> 
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "5TC/1.10"
+    server_version = "5TC/1.11"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -2039,7 +2245,7 @@ class Handler(SimpleHTTPRequestHandler):
         secret = ADMIN_SECRET
         if not admin_secret_ok() or expiry < int(time.time()) or expiry > int(time.time()) + 13 * 3600:
             return None
-        expected = hmac.new(secret.encode(), expiry_s.encode(), hashlib.sha256).hexdigest()
+        expected = session_signature(expiry_s, secret)
         return sig if hmac.compare_digest(sig, expected) else None
 
     def do_GET(self):
@@ -2173,8 +2379,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with RATE_LOCK:
                     LOGIN_ATTEMPTS.pop(ip_key, None)
                 expiry = str(int(time.time()) + 12 * 3600)
-                secret = ADMIN_SECRET
-                sig = hmac.new(secret.encode(), expiry.encode(), hashlib.sha256).hexdigest()
+                sig = session_signature(expiry)
                 secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
                 cookie = f"5tc_admin={expiry}.{sig}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200{secure}"
                 return self._json(200, {"ok": True}, {"Set-Cookie": cookie})
@@ -2191,7 +2396,12 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     initialize_db()
-    threading.Thread(target=background_loop, name="paper-twap", daemon=True).start()
+    LOOP_THREAD = threading.Thread(target=background_loop, name="paper-twap", daemon=True)
+    LOOP_THREAD.start()
+    threading.Thread(target=watchdog_loop, name="collector-watchdog", daemon=True).start()
+    meta = pretrained_meta()
+    if meta.get("sha256"):
+        print(f"Modelo {meta.get('algorithmVersion') or 'preentrenado'} · SHA-256 {meta.get('sha256')}")
     print(f"5TC v{APP_VERSION} disponible en http://{HOST}:{PORT}")
     print("Base de métricas: " + str(DB_PATH))
     print("Colector y modelo en marcha dentro de este proceso. collect.py es opcional.")

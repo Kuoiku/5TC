@@ -1,5 +1,11 @@
 # 5TC — CHANGELOG
 
+## v1.11 — 2027-01-01
+
+- Se reconstruyen las ventanas históricas con price to beat y resultado oficial, y se publica `model/pretrained.json`. El holdout no elige el bloqueo, el umbral ni la abstención. El informe `docs/backlearning.md` compara v1.10 en frío, v1.11 preentrenado y el favorito del mercado.
+- `setup_env.py` crea o rota `.env` con una contraseña y un secreto de sesión nuevos. Rotar el secreto o `ADMIN_SESSION_VERSION` invalida las sesiones anteriores. `.env` sigue fuera de git.
+- El colector usa plazos cortos, reintentos y un vigilante. Una ventana perdida se marca sin decisión y no cuenta para el acierto en vivo. `merge_windows.py` junta otra base sin duplicar `window_start`.
+
 ## v1.10 — 2027-01-01
 
 - Al abrir `server.py` o la app Next, el colector y el modelo corren solos. `collect.py` sigue siendo opcional, y un arriendo en la base evita que dos procesos graben la misma ventana a la vez.

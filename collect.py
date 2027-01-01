@@ -31,13 +31,18 @@ def main() -> None:
     print("Base: " + str(server.DB_PATH))
     print("CSV: " + str(server.DATA_DIR / "5tc-paper.csv"))
     last = None
+    last_beat = time.time()
     while True:
+        started = time.time()
         try:
             server.refresh_twap_samples()
             if server.claim_collector_lease():
                 server.record_paper_window()
+                filled = server.backfill_missed_windows()
                 server.sync_learner()
                 write_csv()
+                if filled:
+                    print(f"ventanas perdidas rellenadas sin decisión: {filled}", flush=True)
             now = snapshot()
             if now != last:
                 print(
@@ -46,8 +51,14 @@ def main() -> None:
                     flush=True,
                 )
                 last = now
+            last_beat = time.time()
+            if time.time() - started > 12:
+                print(f"collector: ciclo lento {time.time() - started:.1f}s", flush=True)
         except Exception as error:
             print("collector: " + str(error)[:180], flush=True)
+        if time.time() - last_beat > 45:
+            print("collector watchdog: sin ciclo completo; se reintenta", flush=True)
+            last_beat = time.time()
         time.sleep(2)
 
 

@@ -1,0 +1,55 @@
+{
+  "version": "1.11",
+  "algorithmVersion": "residuo-sobre-mercado/1.11",
+  "modelName": "residuo-sobre-mercado",
+  "trainedAt": "2027-01-01T20:19:49+00:00",
+  "weights": [
+    -0.0006752822155315667,
+    9.73772075940386e-06,
+    9.155507410656613e-06,
+    -0.0005402257724252533
+  ],
+  "windowsLearned": 89273,
+  "windowsUsed": 89273,
+  "trainedThrough": 1798819200,
+  "commitSecond": 60,
+  "policy": {
+    "lock": 60,
+    "mode": "confidence",
+    "threshold": 0.9,
+    "validationMeanPnl": 0.02517735492393501,
+    "reason": "mayor P&L medio tras comisi\u00f3n en la validaci\u00f3n walk-forward, con al menos 40 apuestas"
+  },
+  "featureCount": 4,
+  "periods": {
+    "train": {
+      "n": 62884,
+      "from": "2026-02-19T00:05:00+00:00",
+      "to": "2026-09-29T23:50:00+00:00",
+      "fromWindow": 1771459500,
+      "toWindow": 1790725800
+    },
+    "validation": {
+      "n": 13475,
+      "from": "2026-09-29T23:55:00+00:00",
+      "to": "2026-11-15T20:55:00+00:00",
+      "fromWindow": 1790726100,
+      "toWindow": 1794776100
+    },
+    "holdout": {
+      "n": 13476,
+      "from": "2026-11-15T21:00:00+00:00",
+      "to": "2027-01-01T16:00:00+00:00",
+      "fromWindow": 1794776400,
+      "toWindow": 1798819200
+    }
+  },
+  "sources": {
+    "resolution": "Gamma eventMetadata.priceToBeat y finalPrice",
+    "btcPath": "Polymarket price-history TWAP60 cuando existe; si no, Binance BTCUSDT 1s como respaldo documentado",
+    "marketProbability": "data-api.polymarket.com/v2/trades, \u00faltimo fill del token Up en o antes del bloqueo",
+    "pnlPrice": "fill verificado, no ask ni libro"
+  },
+  "note": "Pesos del residuo sobre el mercado tras el walk-forward hist\u00f3rico. El aprendizaje en vivo sigue desde aqu\u00ed.",
+  "sha256": "86dfaaa4c7c644c24ec2ec39957ba68cbefb6cdbd536db983d0a221e76350bb9"
+}

@@ -1,8 +1,8 @@
-# 5TC v1.10 — Mesa de lectura BTC a 5 minutos
+# 5TC v1.11 — Mesa de lectura BTC a 5 minutos
 
 5TC muestra en una pantalla el mercado BTC Up/Down de cinco minutos de Polymarket. No envía órdenes, no pide wallet y no presenta el score como probabilidad. La decisión visible permanece en **ABSTENERSE** hasta que haya una muestra grande y una ventaja medida.
 
-Cualquiera puede clonar este repositorio y usarlo en su propio ordenador. No hace falta Grok Bot, ni una cuenta, ni esta máquina. El modelo empieza vacío y aprende solo con las ventanas que recoja ese ordenador. No se incluye una base ni un modelo ya entrenado.
+Cualquiera puede clonar este repositorio y usarlo en su propio ordenador. No hace falta Grok Bot, ni una cuenta, ni esta máquina. El repositorio incluye `model/pretrained.json`, entrenado con el historial reconstruido. No incluye la base ni las descargas crudas. El aprendizaje en vivo sigue desde esos pesos. El informe está en `docs/backlearning.md`. En el holdout, 5TC no supera al favorito del mercado de forma consistente.
 
 ## Qué usa como precio
 
@@ -38,7 +38,13 @@ copy .env.example .env
 notepad .env
 ```
 
-5. En `.env`, pon `ADMIN_PASSWORD` con una contraseña propia y `ADMIN_SESSION_SECRET` con un secreto aleatorio de 32 o más caracteres. Guarda el archivo.
+5. Genera las credenciales en tu PC. No reutilices una contraseña antigua: `ADMIN_PASSWORD` y `ADMIN_SESSION_SECRET` anteriores se consideran expuestos.
+
+```powershell
+py -3 setup_env.py
+```
+
+El script crea o rota `.env` con una contraseña aleatoria nueva y un `ADMIN_SESSION_SECRET` independiente, también aleatorio. Muestra la contraseña una sola vez en esa terminal. No pisa en silencio el resto de ajustes que ya estén en `.env`. Al rotar el secreto y `ADMIN_SESSION_VERSION`, las sesiones de administrador anteriores dejan de valer. Reinicia `server.py` después. Guarda la contraseña; el script no la vuelve a mostrar.
 6. Arranca la mesa:
 
 ```powershell
@@ -54,14 +60,17 @@ Si `py` no existe, usa `python` en lugar de `py -3`.
 ### Linux
 
 ```bash
-cp .env.example .env
-# edita .env: ADMIN_PASSWORD y ADMIN_SESSION_SECRET
+python3 setup_env.py
 python3 server.py
 ```
 
 `python3 server.py` ya graba y resuelve cada ventana, y actualiza el modelo, aunque no haya un navegador abierto. `python3 collect.py` es opcional. Si los dos procesos están abiertos, un arriendo en la base evita que graben a la vez.
 
 `server.py` y `collect.py` leen `.env` junto a los archivos. Una variable que ya exista en el entorno no se pisa. El paquete no incluye `.env`.
+
+`.env` está en `.gitignore` y no debe entrar en git. `.env.example` sí se queda en el repositorio, con valores de ejemplo y sin credenciales reales. El ZIP personal puede incluir tu propio `.env` solo para tu ordenador; no lo compartas. El ZIP de publicación no lleva `.env` ni ninguna contraseña o secreto real.
+
+`setup_env.py` se puede volver a ejecutar para rotar la contraseña y el secreto. Cada rotación sube `ADMIN_SESSION_VERSION` e invalida las cookies de administrador anteriores.
 
 ## Dónde quedan los datos
 
@@ -71,7 +80,35 @@ python3 server.py
 
 La mesa publicada también graba y aprende mientras el proceso Next sigue vivo. En local, `data/5tc-paper.csv` se actualiza solo mientras corre `server.py` o `collect.py`.
 
-Si el proceso no está en marcha, esa ventana no se reconstruye después: faltan el ask y el spot del momento de la decisión.
+Si el proceso no está en marcha, el colector intenta marcar después la ventana perdida como resuelta y sin decisión. Esa ventana no entra en el acierto en vivo ni en el aprendizaje, porque faltan el ask y el spot del momento del bloqueo.
+
+## Backlearning
+
+En tu PC:
+
+```powershell
+py -3 backfill.py
+```
+
+```bash
+python3 backfill.py
+```
+
+La descarga se guarda en `data/backfill-cache/` y puede reanudarse. Esa carpeta no se sube a git. El resultado que sí se publica es `model/pretrained.json`. El informe de método, fuentes y holdout está en `docs/backlearning.md`.
+
+## Segundo colector y restauración
+
+Un segundo PC, por ejemplo el Lenovo, puede grabar en su propia base. Al juntar, cada `window_start` queda una sola vez. Si una copia trae una decisión en vivo y la otra solo una ventana perdida, se conserva la decisión en vivo.
+
+```powershell
+py -3 merge_windows.py C:\ruta\5tc-lenovo.sqlite3
+```
+
+```bash
+python3 merge_windows.py /ruta/5tc-lenovo.sqlite3
+```
+
+Para restaurar, detén `server.py`, copia de seguridad de `data/5tc.sqlite3` y vuelve a arrancar. Si la copia viene de otro equipo, fusiónala con `merge_windows.py` en lugar de sustituir la base a ciegas. La prueba `tests/test_restore.py` comprueba que una restauración y una segunda fusión no duplican ventanas.
 
 ## Modelo y recomendación
 
