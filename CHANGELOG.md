@@ -1,5 +1,11 @@
 # 5TC — CHANGELOG
 
+## v2.5.1 — 2027-01-02
+
+- Desde el minuto 3 el lado público es UP si P(UP) experimental es al menos 0.5, y DOWN si es menor. La confianza es la probabilidad del lado elegido.
+- La ventaja frente al ask y el modelo aprendido siguen midiéndose por dentro. Ya no eligen el UP o DOWN mostrado.
+- Lectura Binance pinta en cuanto llegan las velas de 1 y 5 minutos, y reintenta si esas velas faltan.
+
 ## v2.5 — 2027-01-02
 
 - Antes del minuto 3 la lectura es WAIT, sin confianza.

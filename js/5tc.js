@@ -542,7 +542,8 @@
   function computeSignal() {
     const nowSec = marketNowMs() / 1000;
     pruneTrades();
-    const priceFresh = state.priceAt > 0 && Date.now() - state.priceAt < 5000;
+    const priceFresh = (state.priceAt > 0 && Date.now() - state.priceAt < 15000)
+      || (state.restAt > 0 && Date.now() - state.restAt < 15000 && valid(state.price));
     const candleFresh = FiveTC.candleFresh(state.rows['1m'] || [], 60, nowSec, 90);
     const bookFresh = !state.depthAt || Date.now() - state.depthAt < 45000;
     const fresh = priceFresh && candleFresh;
@@ -801,7 +802,7 @@
     const locked = !!(reading.current && board && board.locked);
     const learnedReady = reading.action === 'UP' || reading.action === 'DOWN';
     const evaluation = FiveTC.tradeEvaluation({
-      pUp: learnedReady && valid(learned.pLearned) ? learned.pLearned : model.pUp,
+      pUp: valid(model.pUp) ? model.pUp : (learnedReady && valid(learned.pLearned) ? learned.pLearned : model.pUp),
       askUp: poly?.up?.ask == null || poly?.up?.ask === '' ? null : Number(poly.up.ask), askDown: poly?.down?.ask == null || poly?.down?.ask === '' ? null : Number(poly.down.ask),
       calibrated: learnedReady, quoteAgeMs, distance: model.distance, sigma1m: model.sigma1m,
       officialStrike: !!model.official, officialPrice: !!(state.twap && valid(state.twap.livePrice)), geoblocked: !!(state.geoblock && state.geoblock.blocked), priceAgeMs
@@ -974,7 +975,16 @@
       const jobs = initial || !state.rows['1m']?.length
         ? [['1m', 1000], ['5m', 300], ['15m', 160], ['1h', 120]]
         : [['1m', 5], ['5m', 3], ['15m', 3], ['1h', 3]];
-      const results = await Promise.allSettled(jobs.map(([iv, n]) => loadKlines(iv, n)));
+      const tasks = jobs.map(([iv, n]) => loadKlines(iv, n).then(
+        () => ({status: 'fulfilled', iv}),
+        reason => ({status: 'rejected', iv, reason})
+      ));
+      await Promise.all(tasks.filter((_, index) => jobs[index][0] === '1m' || jobs[index][0] === '5m'));
+      if (state.rows['1m']?.length && state.rows['5m']?.length) {
+        if (!(state.wsState === 'live' && Date.now() - state.wsAt < 4000)) await loadTicker().catch(() => {});
+        renderAll();
+      }
+      const results = await Promise.all(tasks);
       if (!state.rows['1m']?.length || !state.rows['5m']?.length) throw new Error('No se pudo recuperar el histórico principal de Binance');
       if (!(state.wsState === 'live' && Date.now() - state.wsAt < 4000)) await loadTicker().catch(() => {});
       state.lastSnapshotAt = Date.now();
@@ -1008,6 +1018,7 @@
     setInterval(() => loadFutures().catch(() => {}), 60000);
     setInterval(() => loadFear().catch(() => {}), 300000);
     setInterval(() => { if (state.lastSnapshotAt && Date.now() - state.lastSnapshotAt > 70000) refreshCore(false); }, 15000);
+    setInterval(() => { if (!state.rows['1m']?.length || !state.rows['5m']?.length) refreshCore(true); }, 5000);
     setInterval(() => {
       if (!state.marketStart) return;
       const clobLive = state.clobState === 'live' && state.clobAt && Date.now() - state.clobAt < 8000;

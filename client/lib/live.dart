@@ -111,7 +111,18 @@ class LiveDesk {
     var locked = (prefs.getBool(key) ?? false) && (decision == 'UP' || decision == 'DOWN');
     double? confidence = prefs.getDouble('$key-conf');
     final shadow = sideIfEdge(p, askUp, askDown, seen) ?? 'WAIT';
-    final picked = publicModelDecision(pLearned: modelOk ? p : null, pMarket: market, live: live, beat: beat);
+    final secsLeft = max(0, 300 - elapsed).toDouble();
+    final recent = _twap.where((item) => (item['t'] as int) > (start + 300 - 60)).toList();
+    final observed = recent.fold<double>(0, (total, item) => total + (item['p'] as num).toDouble());
+    final pPhysics = twapFinalProbability(
+      price: live,
+      strike: beat,
+      sigma1m: _sigma(),
+      secsLeft: secsLeft,
+      observedSum: recent.isEmpty ? null : observed,
+      observedN: recent.length,
+    );
+    final picked = publicModelDecision(pLearned: modelOk ? p : null, pMarket: market, pPhysics: pPhysics, live: live, beat: beat);
     if (!locked && shouldLock(elapsed.toDouble(), 180, true) && picked.side != null) {
       decision = picked.side!;
       confidence = picked.confidence;

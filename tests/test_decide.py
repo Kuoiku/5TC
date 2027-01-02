@@ -23,10 +23,10 @@ class DecideTests(unittest.TestCase):
     def test_minute_three_locks_model_up_or_down(self):
         side, confidence = decide.public_model_decision(0.62, 0.55, 0.51, 101, 100)
         self.assertEqual(side, "UP")
-        self.assertAlmostEqual(confidence, 0.62)
-        side, confidence = decide.public_model_decision(0.41, 0.55, 0.51, 99, 100)
+        self.assertAlmostEqual(confidence, 0.51)
+        side, confidence = decide.public_model_decision(0.41, 0.55, 0.40, 99, 100)
         self.assertEqual(side, "DOWN")
-        self.assertAlmostEqual(confidence, 0.59)
+        self.assertAlmostEqual(confidence, 0.60)
         side, confidence = decide.public_model_decision(None, None, None, 101, 100)
         self.assertEqual(side, "UP")
         self.assertIsNotNone(confidence)
@@ -34,6 +34,16 @@ class DecideTests(unittest.TestCase):
         self.assertIsNone(side)
         self.assertIsNone(confidence)
         self.assertNotIn(side, ("WAIT", "ABSTENERSE"))
+
+    def test_public_side_follows_displayed_probability_not_learned_edge(self):
+        side, confidence = decide.public_model_decision(0.5012795903410082, 0.002, 0.011, 47164.31, 47207.73)
+        self.assertEqual(side, "DOWN")
+        self.assertAlmostEqual(confidence, 0.989)
+        self.assertEqual(f"{confidence * 100:.1f}", "98.9")
+        side, confidence = decide.public_model_decision(0.4987204096589918, 0.998, 0.989, 47207.73, 47164.31)
+        self.assertEqual(side, "UP")
+        self.assertAlmostEqual(confidence, 0.989)
+        self.assertEqual(f"{confidence * 100:.1f}", "98.9")
 
     def test_timing_uses_only_resolved_samples(self):
         samples = []

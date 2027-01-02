@@ -58,7 +58,7 @@ class UITests(unittest.TestCase):
         self.assertNotIn("client\" / \"build\" / \"web", server)
 
     def test_version_file(self):
-        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.5")
+        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.5.1")
         self.assertNotIn("la lectura pública es WAIT", html := (ROOT / "index.html").read_text(encoding="utf-8"))
         self.assertIn("lectura del modelo", html)
         css = (ROOT / "css/5tc.css").read_text(encoding="utf-8")

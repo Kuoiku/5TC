@@ -27,6 +27,12 @@ void main() {
       expect(readingNow(elapsed: 180, locked: true, decision: 'DOWN'), 'DOWN');
       expect(publicModelDecision(pLearned: p, pMarket: row['market'], live: 101, beat: 100).side, p >= 0.5 ? 'UP' : 'DOWN');
     }
+    final low = publicModelDecision(pLearned: 0.5012795903410082, pMarket: 0.002, pPhysics: 0.011, live: 47164.31, beat: 47207.73);
+    expect(low.side, 'DOWN');
+    expect(low.confidence, closeTo(0.989, 1e-12));
+    final high = publicModelDecision(pLearned: 0.4987204096589918, pMarket: 0.998, pPhysics: 0.989, live: 47207.73, beat: 47164.31);
+    expect(high.side, 'UP');
+    expect(high.confidence, closeTo(0.989, 1e-12));
   });
 
   test('fee is one cent per dollar contract', () {

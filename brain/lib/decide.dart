@@ -52,10 +52,10 @@ double? _finite(dynamic value) {
   final marketN = _finite(pMarket);
   final physicsN = _finite(pPhysics);
   final learnedN = _finite(pLearned);
-  if (liveN == null && beatN == null && marketN == null && physicsN == null) {
+  if (liveN == null && beatN == null && marketN == null && physicsN == null && learnedN == null) {
     return (side: null, confidence: null);
   }
-  var probability = learnedN ?? physicsN ?? marketN;
+  var probability = physicsN ?? learnedN ?? marketN;
   if (probability == null && liveN != null && beatN != null) {
     probability = liveN >= beatN ? 0.5 : 0.499999;
   }

@@ -70,15 +70,19 @@ def public_model_decision(
     live: Any = None,
     beat: Any = None,
 ) -> tuple[str | None, float | None]:
-    """Lado público del modelo. None solo si no hay ningún dato usable."""
+    """Lado público: UP si P(UP) >= 0.5, si no DOWN. La confianza es max(P(UP), P(DOWN)).
+
+    P(UP) es la probabilidad experimental que muestra la mesa. El modelo aprendido
+    y la ventaja frente al ask no eligen el lado público.
+    """
     live_n = _finite(live)
     beat_n = _finite(beat)
     market_n = _finite(p_market)
     physics_n = _finite(p_physics)
     learned_n = _finite(p_learned)
-    if live_n is None and beat_n is None and market_n is None and physics_n is None:
+    if live_n is None and beat_n is None and market_n is None and physics_n is None and learned_n is None:
         return None, None
-    probability = learned_n if learned_n is not None else physics_n if physics_n is not None else market_n
+    probability = physics_n if physics_n is not None else learned_n if learned_n is not None else market_n
     if probability is None and live_n is not None and beat_n is not None:
         probability = 0.5 if live_n >= beat_n else 0.499999
     if probability is None:
