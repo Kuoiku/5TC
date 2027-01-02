@@ -94,7 +94,7 @@ jobs:
             5TC-windows-v2.7.1.zip
             5TC-v2.7.1-source.zip
           body: |
-            5TC v2.7.1. La pantalla principal oculta textos de fuente, métricas del libro, el papel, parte del modelo, el historial y cuatro iconos del lateral. Los datos y la lógica siguen igual.
+            5TC v2.7.1. La pantalla principal oculta textos de fuente, métricas del libro, el papel, parte del modelo, el historial y cuatro iconos del lateral. Los datos y la lógica siguen igual. El número junto a ENVIAR COMENTARIO muestra el total del modelo: 8,589 de base más cada ventana cerrada guardada después.
             Descarga el APK para Android, el ZIP para Windows o el código fuente.
             En Android hay que permitir instalar apps de origen desconocido.
             En Windows hace falta Microsoft Edge WebView2. SmartScreen puede avisar porque el ejecutable no está firmado: Más información, luego Ejecutar de todas formas.
