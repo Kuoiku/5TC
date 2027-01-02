@@ -127,6 +127,52 @@ def features(row: dict[str, Any]) -> list[float]:
     return [1.0, _logit(physics) - _logit(anchor), distance, seconds_left(row) / 300]
 
 
+LOW_CONFIDENCE = 0.60
+NEAR_BEAT_PCT = 0.02  # distancia al price to beat, en puntos porcentuales, igual que el rasgo distancia.
+
+
+def distance_pct(row: dict[str, Any]) -> float | None:
+    spot = _num(row.get("spot") if row.get("spot") is not None else row.get("live_price"))
+    beat = _num(row.get("price_to_beat") if row.get("price_to_beat") is not None else row.get("strike"))
+    if spot is not None and beat not in (None, 0):
+        return ((spot - beat) / beat) * 100
+    feats = row.get("features")
+    if isinstance(feats, str):
+        try:
+            feats = json.loads(feats)
+        except json.JSONDecodeError:
+            feats = None
+    if isinstance(feats, list) and len(feats) == FEATURE_COUNT:
+        return _num(feats[2])
+    return None
+
+
+def low_conviction(row: dict[str, Any]) -> bool:
+    """Ventana sin sesgo claro: confianza baja o precio cerca del price to beat."""
+    dist = distance_pct(row)
+    near = dist is not None and abs(dist) < NEAR_BEAT_PCT
+    conf = _num(row.get("confidence"))
+    if conf is not None:
+        return conf < LOW_CONFIDENCE or near
+    p_up = _num(row.get("p_up"))
+    if p_up is not None and abs(p_up - 0.5) < 0.10:
+        return True
+    market = market_prob(row)
+    if market is None:
+        market = _num(row.get("market") if row.get("market") is not None else row.get("p_market"))
+    if market is not None and abs(market - 0.5) < 0.10:
+        return True
+    return near
+
+
+def blend_low_conviction(p_up: float, market: float | None, low: bool) -> float:
+    """En baja convicción, la probabilidad aprendida se acerca a medias al mercado."""
+    if not low:
+        return p_up
+    anchor = 0.5 if market is None else _clip(market, 0.02, 0.98)
+    return _clip(0.5 * p_up + 0.5 * anchor, 0.02, 0.98)
+
+
 def blank_weights() -> list[float]:
     return [0.0, 0.0, 0.0, 0.0]
 

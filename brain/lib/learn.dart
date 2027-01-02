@@ -93,6 +93,36 @@ List<double> features(Map<String, dynamic> row) {
   return [1, logit(physics) - logit(anchor), distance, secondsLeft(row) / 300];
 }
 
+const lowConfidence = 0.60;
+const nearBeatPct = 0.02;
+
+double? distancePct(Map<String, dynamic> row) {
+  final spot = _num(row['spot'] ?? row['live_price']);
+  final beat = _num(row['price_to_beat'] ?? row['strike']);
+  if (spot != null && beat != null && beat != 0) return ((spot - beat) / beat) * 100;
+  final feats = row['features'];
+  if (feats is List && feats.length == 4) return _num(feats[2]);
+  return null;
+}
+
+bool lowConviction(Map<String, dynamic> row) {
+  final dist = distancePct(row);
+  final near = dist != null && dist.abs() < nearBeatPct;
+  final conf = _num(row['confidence']);
+  if (conf != null) return conf < lowConfidence || near;
+  final pUp = _num(row['p_up']);
+  if (pUp != null && (pUp - 0.5).abs() < 0.10) return true;
+  var market = marketProb(row) ?? _num(row['market'] ?? row['p_market']);
+  if (market != null && (market - 0.5).abs() < 0.10) return true;
+  return near;
+}
+
+double blendLowConviction(double pUp, double? market, bool low) {
+  if (!low) return pUp;
+  final anchor = market == null ? 0.5 : clip(market, 0.02, 0.98);
+  return clip(0.5 * pUp + 0.5 * anchor, 0.02, 0.98);
+}
+
 List<double> blankWeights() => [0, 0, 0, 0];
 
 double shrink(int seen) => seen / (seen + shrinkPrior);

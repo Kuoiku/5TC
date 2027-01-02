@@ -25,6 +25,7 @@ class LiveDesk {
   String? error;
   List<double> weights = blankWeights();
   int seen = 0;
+  bool lowConvictionBlend = false;
   bool modelOk = false;
   final List<Map<String, dynamic>> _twap = [];
   final List<Map<String, dynamic>> _resolved = [];
@@ -61,6 +62,7 @@ class LiveDesk {
         seen = savedSeen;
       }
     }
+    lowConvictionBlend = store['lowConvictionBlend'] == true;
     final storedRows = store['resolved'];
     final raw = storedRows is List ? jsonEncode(storedRows) : prefs.getString('resolvedWindows');
     if (raw != null) {
@@ -108,6 +110,7 @@ class LiveDesk {
       'resolved': _resolved,
       'weights': weights,
       'seen': seen,
+      'lowConvictionBlend': lowConvictionBlend,
       'firstCycleDone': firstCycleDone,
       'analyzedThrough': analyzedThrough,
       'background': backgroundOn,
@@ -208,7 +211,8 @@ class LiveDesk {
     };
     final market = marketProb(row);
     final earlyMarket = earlyMarketProb(row);
-    final p = predict(weights, features(row), market, seen);
+    var p = predict(weights, features(row), market, seen);
+    if (lowConvictionBlend) p = blendLowConviction(p, market, lowConviction(row));
     final prefs = await SharedPreferences.getInstance();
     final key = 'lock-$start';
     var decision = prefs.getString('$key-side') ?? 'WAIT';
@@ -469,6 +473,7 @@ class LiveDesk {
         liveRows: liveRows,
         holdoutRows: holdout,
         first: !firstCycleDone,
+        blend: lowConvictionBlend,
       );
       if (firstCycleDone) {
         result['windowsAnalyzed'] = fresh.length;
@@ -486,11 +491,13 @@ class LiveDesk {
         'accepted': result['accepted'],
         'weights': result['candidateWeights'],
         'seen': result['candidateSeen'],
+        'blend': result['candidateBlend'] == true,
       });
       if (versions.length > 20) versions.removeRange(0, versions.length - 20);
       if (result['accepted'] == true) {
         weights = (result['weights'] as List).map((item) => (item as num).toDouble()).toList();
         seen = result['seen'] as int;
+        lowConvictionBlend = result['blend'] == true;
       }
       final stored = Map<String, dynamic>.from(result)
         ..remove('weights')
@@ -514,6 +521,7 @@ class LiveDesk {
     if (saved is! List || saved.length != 4) return false;
     weights = saved.map((item) => (item as num).toDouble()).toList();
     seen = previous['seen'] is num ? (previous['seen'] as num).toInt() : seen;
+    lowConvictionBlend = previous['blend'] == true;
     persistDesk();
     return true;
   }

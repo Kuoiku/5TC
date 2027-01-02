@@ -96,22 +96,30 @@ def can_score(row: dict[str, Any]) -> bool:
     return row.get("outcome") in ("UP", "DOWN") and _features(row) is not None
 
 
-def score_model(weights: list[float], seen: int, rows: list[dict[str, Any]]) -> dict[str, Any]:
+def score_model(weights: list[float], seen: int, rows: list[dict[str, Any]], blend: bool = False) -> dict[str, Any]:
     hits = 0
     n = 0
     pnl = 0.0
     pnl_n = 0
+    low_hits = 0
+    low_n = 0
     for row in rows:
         if not can_score(row):
             continue
         feats = _features(row)
         market = _market(row)
         p_up = learn.predict(weights, feats, market, seen)
+        if blend:
+            p_up = learn.blend_low_conviction(p_up, market, learn.low_conviction(row))
         side = "UP" if p_up >= 0.5 else "DOWN"
         outcome = row["outcome"]
         n += 1
         if side == outcome:
             hits += 1
+        if learn.low_conviction(row):
+            low_n += 1
+            if side == outcome:
+                low_hits += 1
         ask = _num(row.get("ask_up") if side == "UP" else row.get("ask_down"))
         cost = learn.fee_cost(ask)
         if cost is None:
@@ -125,6 +133,9 @@ def score_model(weights: list[float], seen: int, rows: list[dict[str, Any]]) -> 
         "pnl": pnl if pnl_n else None,
         "pnlN": pnl_n,
         "pnlMean": (pnl / pnl_n) if pnl_n else None,
+        "lowN": low_n,
+        "lowHits": low_hits,
+        "lowHitRate": (low_hits / low_n) if low_n else None,
     }
 
 
@@ -183,6 +194,12 @@ def fit(weights: list[float], seen: int, rows: list[dict[str, Any]]) -> tuple[li
             else:
                 verdict = "abstain-miss"
         nxt = learn.adjust_after_result(nxt, feats, market, outcome_up, count, str(verdict))
+        decision = row.get("decision")
+        missed = decision not in ("UP", "DOWN") or decision != row["outcome"]
+        if learn.low_conviction(row) and missed:
+            # Un fallo de baja convicción mueve el residual un paso más, acotado como el resto.
+            nxt = learn.update(nxt, feats, market, outcome_up, count)
+            count += 1
         used += 1
     return nxt, count, used
 
@@ -225,8 +242,12 @@ def analyze(rows: list[dict[str, Any]], weights: list[float]) -> dict[str, Any]:
             item["why"] = "La ventana cerró sin decisión bloqueada."
             misses.append(item)
             continue
+        low = learn.low_conviction(row)
+        item["lowConviction"] = low
         if decision == outcome:
             item["why"] = row.get("why") or f"Acierto {decision}."
+            if low:
+                item["why"] += " Baja convicción: el precio iba cerca del price to beat o la confianza era baja."
             hits.append(item)
             continue
         why = row.get("why")
@@ -247,11 +268,24 @@ def analyze(rows: list[dict[str, Any]], weights: list[float]) -> dict[str, Any]:
                 move += f" El final quedó {final - beat:+.2f}."
             why = f"Falló {decision} y salió {outcome}. Lo que más empujó: {lead}.{move}"
         item["why"] = why or f"Falló {decision} y salió {outcome}."
+        if low:
+            conf = _num(row.get("confidence"))
+            dist = learn.distance_pct(row)
+            detail = " Baja convicción"
+            if conf is not None:
+                detail += f", confianza {conf:.3f}"
+            if dist is not None:
+                detail += f", distancia {dist:+.4f}% al price to beat"
+            detail += ". El sesgo no era claro y el movimiento corto bastó para cruzar la barrera."
+            item["why"] += detail
         misses.append(item)
+    low_misses = [item for item in misses if item.get("lowConviction")]
     return {
         "hits": len(hits),
         "misses": len(misses),
-        "missNotes": [item["why"] for item in misses[:8]],
+        "lowConvictionMisses": len(low_misses),
+        "lowConvictionHits": sum(1 for item in hits if item.get("lowConviction")),
+        "missNotes": [item["why"] for item in (low_misses + [item for item in misses if not item.get("lowConviction")])[:8]],
         "hitNotes": [item["why"] for item in hits[:4]],
     }
 
@@ -263,6 +297,7 @@ def run_cycle(
     live_rows: list[dict[str, Any]],
     holdout_rows: list[dict[str, Any]] | None = None,
     first: bool = False,
+    blend: bool = False,
 ) -> dict[str, Any]:
     closed = [row for row in live_rows if row.get("outcome") in ("UP", "DOWN")]
     closed.sort(key=lambda row: int(row.get("window_start") or 0))
@@ -272,13 +307,18 @@ def run_cycle(
     recent = scored[-RECENT_HOLDOUT:] if len(scored) >= RECENT_HOLDOUT else []
     recent_ids = {row.get("window_start") for row in recent}
     train = [row for row in scored if row.get("window_start") not in recent_ids]
-    current_recent = score_model(weights, seen, recent)
-    current_hist = score_model(weights, seen, holdout)
+    current_recent = score_model(weights, seen, recent, blend)
+    current_hist = score_model(weights, seen, holdout, blend)
     candidate_w, candidate_seen, used = fit(weights, seen, train)
-    candidate_recent = score_model(candidate_w, candidate_seen, recent)
-    candidate_hist = score_model(candidate_w, candidate_seen, holdout)
+    plain_recent = score_model(candidate_w, candidate_seen, recent, False)
+    plain_hist = score_model(candidate_w, candidate_seen, holdout, False)
+    cal_recent = score_model(candidate_w, candidate_seen, recent, True)
+    cal_hist = score_model(candidate_w, candidate_seen, holdout, True)
     reasons = []
     accepted = True
+    chosen_blend = False
+    candidate_recent = plain_recent
+    candidate_hist = plain_hist
     if len(closed) < BATCH and not first:
         accepted = False
         reasons.append("todavía no hay 5 ventanas cerradas nuevas")
@@ -289,13 +329,26 @@ def run_cycle(
         accepted = False
         reasons.append("holdout histórico no disponible")
     if accepted:
+        plain_ok = _passes(plain_recent, current_recent, plain_hist, current_hist)
+        cal_ok = _passes(cal_recent, current_recent, cal_hist, current_hist)
+        if cal_ok and (not plain_ok or _not_worse_pair(cal_recent, cal_hist, plain_recent, plain_hist)):
+            chosen_blend = True
+            candidate_recent = cal_recent
+            candidate_hist = cal_hist
+            reasons.append("calibración de baja convicción")
+        elif plain_ok:
+            reasons.append("sin calibración extra")
+        else:
+            accepted = False
         ok_recent, why_recent = _not_worse(candidate_recent, current_recent, "holdout reciente")
         ok_hist, why_hist = _not_worse(candidate_hist, current_hist, "holdout histórico")
         reasons.extend([why_recent, why_hist])
-        accepted = ok_recent and ok_hist
+        accepted = accepted and ok_recent and ok_hist
     if used == 0:
         accepted = False
         reasons.append("ninguna ventana del lote tenía rasgos para aprender")
+    low_misses = analysis.get("lowConvictionMisses") or 0
+    reasons.append(f"fallos de baja convicción: {low_misses}")
     reason = "; ".join(reasons) if reasons else "sin comparación"
     public = public_score(closed)
     return {
@@ -312,11 +365,24 @@ def run_cycle(
         "historical": {"current": current_hist, "candidate": candidate_hist, "n": len(holdout)},
         "weights": candidate_w if accepted else list(weights),
         "seen": candidate_seen if accepted else int(seen),
+        "blend": chosen_blend if accepted else bool(blend),
         "candidateWeights": candidate_w,
         "candidateSeen": candidate_seen,
+        "candidateBlend": chosen_blend,
         "previousWeights": list(weights),
         "previousSeen": int(seen),
+        "previousBlend": bool(blend),
     }
+
+
+def _passes(recent_c, recent_cur, hist_c, hist_cur) -> bool:
+    ok_recent, _ = _not_worse(recent_c, recent_cur, "holdout reciente")
+    ok_hist, _ = _not_worse(hist_c, hist_cur, "holdout histórico")
+    return ok_recent and ok_hist
+
+
+def _not_worse_pair(recent_a, hist_a, recent_b, hist_b) -> bool:
+    return _not_worse(recent_a, recent_b, "reciente")[0] and _not_worse(hist_a, hist_b, "histórico")[0]
 
 
 def cycle_line(cycle: dict[str, Any] | None) -> str:

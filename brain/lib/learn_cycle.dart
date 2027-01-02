@@ -65,17 +65,25 @@ bool canScore(Map<String, dynamic> row) {
   return (outcome == 'UP' || outcome == 'DOWN') && _features(row) != null;
 }
 
-Map<String, dynamic> scoreModel(List<double> weights, int seen, List<Map<String, dynamic>> rows) {
+Map<String, dynamic> scoreModel(List<double> weights, int seen, List<Map<String, dynamic>> rows, [bool blend = false]) {
   var hits = 0;
   var n = 0;
   var pnl = 0.0;
   var pnlN = 0;
+  var lowHits = 0;
+  var lowN = 0;
   for (final row in rows) {
     if (!canScore(row)) continue;
-    final pUp = predict(weights, _features(row)!, _market(row), seen);
+    final market = _market(row);
+    var pUp = predict(weights, _features(row)!, market, seen);
+    if (blend) pUp = blendLowConviction(pUp, market, lowConviction(row));
     final side = pUp >= 0.5 ? 'UP' : 'DOWN';
     n += 1;
     if (side == row['outcome']) hits += 1;
+    if (lowConviction(row)) {
+      lowN += 1;
+      if (side == row['outcome']) lowHits += 1;
+    }
     final ask = _num(side == 'UP' ? row['ask_up'] : row['ask_down']);
     final cost = feeCost(ask);
     if (cost == null) continue;
@@ -89,6 +97,9 @@ Map<String, dynamic> scoreModel(List<double> weights, int seen, List<Map<String,
     'pnl': pnlN == 0 ? null : pnl,
     'pnlN': pnlN,
     'pnlMean': pnlN == 0 ? null : pnl / pnlN,
+    'lowN': lowN,
+    'lowHits': lowHits,
+    'lowHitRate': lowN == 0 ? null : lowHits / lowN,
   };
 }
 
@@ -110,6 +121,11 @@ Map<String, dynamic> _fit(List<double> weights, int seen, List<Map<String, dynam
       verdict = side == 'UP' || side == 'DOWN' ? (side == row['outcome'] ? 'win' : 'loss') : 'abstain-miss';
     }
     next = adjustAfterResult(next, feats, market, outcomeUp, count, verdict);
+    final missed = (side != 'UP' && side != 'DOWN') || side != row['outcome'];
+    if (lowConviction(row) && missed) {
+      next = update(next, feats, market, outcomeUp, count);
+      count += 1;
+    }
     used += 1;
   }
   return {'weights': next, 'seen': count, 'used': used};
@@ -150,8 +166,11 @@ Map<String, dynamic> analyzeWindows(List<Map<String, dynamic>> rows, List<double
       misses.add('La ventana cerró sin decisión bloqueada.');
       continue;
     }
+    final low = lowConviction(row);
     if (decision == outcome) {
-      hits.add(row['why']?.toString() ?? 'Acierto $decision.');
+      var note = row['why']?.toString() ?? 'Acierto $decision.';
+      if (low) note += ' Baja convicción: el precio iba cerca del price to beat o la confianza era baja.';
+      hits.add(note);
       continue;
     }
     final feats = _features(row);
@@ -168,11 +187,23 @@ Map<String, dynamic> analyzeWindows(List<Map<String, dynamic>> rows, List<double
       }).join(', ');
       why = 'Falló $decision y salió $outcome. Lo que más empujó: $lead.';
     }
-    misses.add(why ?? 'Falló $decision y salió $outcome.');
+    var note = why ?? 'Falló $decision y salió $outcome.';
+    if (low) {
+      final conf = _num(row['confidence']);
+      final dist = distancePct(row);
+      note += ' Baja convicción';
+      if (conf != null) note += ', confianza ${conf.toStringAsFixed(3)}';
+      if (dist != null) note += ', distancia ${dist >= 0 ? '+' : ''}${dist.toStringAsFixed(4)}% al price to beat';
+      note += '. El sesgo no era claro y el movimiento corto bastó para cruzar la barrera.';
+      misses.insert(0, note);
+    } else {
+      misses.add(note);
+    }
   }
   return {
     'hits': hits.length,
     'misses': misses.length,
+    'lowConvictionMisses': misses.where((note) => note.contains('Baja convicción')).length,
     'missNotes': misses.take(8).toList(),
     'hitNotes': hits.take(4).toList(),
   };
@@ -184,6 +215,7 @@ Map<String, dynamic> runCycle({
   required List<Map<String, dynamic>> liveRows,
   required List<Map<String, dynamic>> holdoutRows,
   bool first = false,
+  bool blend = false,
 }) {
   final closed = liveRows.where((row) => row['outcome'] == 'UP' || row['outcome'] == 'DOWN').toList()
     ..sort((a, b) => ((a['window_start'] ?? a['windowStart'] ?? 0) as num).compareTo((b['window_start'] ?? b['windowStart'] ?? 0) as num));
@@ -192,15 +224,20 @@ Map<String, dynamic> runCycle({
   final recent = scored.length >= recentHoldout ? scored.sublist(scored.length - recentHoldout) : <Map<String, dynamic>>[];
   final recentIds = recent.map((row) => row['window_start'] ?? row['windowStart']).toSet();
   final train = scored.where((row) => !recentIds.contains(row['window_start'] ?? row['windowStart'])).toList();
-  final currentRecent = scoreModel(weights, seen, recent);
-  final currentHist = scoreModel(weights, seen, holdoutRows);
+  final currentRecent = scoreModel(weights, seen, recent, blend);
+  final currentHist = scoreModel(weights, seen, holdoutRows, blend);
   final fitted = _fit(weights, seen, train);
   final candidateWeights = (fitted['weights'] as List).cast<double>();
   final candidateSeen = fitted['seen'] as int;
-  final candidateRecent = scoreModel(candidateWeights, candidateSeen, recent);
-  final candidateHist = scoreModel(candidateWeights, candidateSeen, holdoutRows);
+  final plainRecent = scoreModel(candidateWeights, candidateSeen, recent, false);
+  final plainHist = scoreModel(candidateWeights, candidateSeen, holdoutRows, false);
+  final calRecent = scoreModel(candidateWeights, candidateSeen, recent, true);
+  final calHist = scoreModel(candidateWeights, candidateSeen, holdoutRows, true);
   final reasons = <String>[];
   var accepted = true;
+  var chosenBlend = false;
+  var candidateRecent = plainRecent;
+  var candidateHist = plainHist;
   if (closed.length < batchSize && !first) {
     accepted = false;
     reasons.add('todavía no hay 5 ventanas cerradas nuevas');
@@ -214,16 +251,30 @@ Map<String, dynamic> runCycle({
     reasons.add('holdout histórico no disponible');
   }
   if (accepted) {
+    final plainOk = _notWorse(plainRecent, currentRecent, 'holdout reciente').$1 && _notWorse(plainHist, currentHist, 'holdout histórico').$1;
+    final calOk = _notWorse(calRecent, currentRecent, 'holdout reciente').$1 && _notWorse(calHist, currentHist, 'holdout histórico').$1;
+    final calNotWorse = _notWorse(calRecent, plainRecent, 'reciente').$1 && _notWorse(calHist, plainHist, 'histórico').$1;
+    if (calOk && (!plainOk || calNotWorse)) {
+      chosenBlend = true;
+      candidateRecent = calRecent;
+      candidateHist = calHist;
+      reasons.add('calibración de baja convicción');
+    } else if (plainOk) {
+      reasons.add('sin calibración extra');
+    } else {
+      accepted = false;
+    }
     final recentCheck = _notWorse(candidateRecent, currentRecent, 'holdout reciente');
     final histCheck = _notWorse(candidateHist, currentHist, 'holdout histórico');
     reasons.add(recentCheck.$2);
     reasons.add(histCheck.$2);
-    accepted = recentCheck.$1 && histCheck.$1;
+    accepted = accepted && recentCheck.$1 && histCheck.$1;
   }
   if ((fitted['used'] as int) == 0) {
     accepted = false;
     reasons.add('ninguna ventana del lote tenía rasgos para aprender');
   }
+  reasons.add('fallos de baja convicción: ${analysis['lowConvictionMisses'] ?? 0}');
   return {
     'at': DateTime.now().toUtc().toIso8601String(),
     'first': first,
@@ -237,10 +288,13 @@ Map<String, dynamic> runCycle({
     'historical': {'current': currentHist, 'candidate': candidateHist, 'n': holdoutRows.length},
     'weights': accepted ? candidateWeights : List<double>.from(weights),
     'seen': accepted ? candidateSeen : seen,
+    'blend': accepted ? chosenBlend : blend,
     'candidateWeights': candidateWeights,
     'candidateSeen': candidateSeen,
+    'candidateBlend': chosenBlend,
     'previousWeights': List<double>.from(weights),
     'previousSeen': seen,
+    'previousBlend': blend,
   };
 }
 

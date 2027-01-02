@@ -257,6 +257,12 @@ def initialize_db() -> None:
             accepted INTEGER NOT NULL,
             cycle_id INTEGER
         )""")
+        model_cols = {row[1] for row in con.execute("PRAGMA table_info(model_state)")}
+        if "low_conviction_blend" not in model_cols:
+            con.execute("ALTER TABLE model_state ADD COLUMN low_conviction_blend INTEGER NOT NULL DEFAULT 0")
+        version_cols = {row[1] for row in con.execute("PRAGMA table_info(model_version)")}
+        if "low_conviction_blend" not in version_cols:
+            con.execute("ALTER TABLE model_version ADD COLUMN low_conviction_blend INTEGER NOT NULL DEFAULT 0")
         con.execute("""CREATE TABLE IF NOT EXISTS learn_state (
             id INTEGER PRIMARY KEY,
             analyzed_through INTEGER,
@@ -1387,11 +1393,14 @@ def record_paper_window() -> None:
     p_market = learn.market_prob(book)
     p_early_market = learn.early_market_prob(book)
     with database() as con:
-        state = con.execute("SELECT weights, windows_learned FROM model_state WHERE id=1").fetchone()
+        state = con.execute("SELECT weights, windows_learned, low_conviction_blend FROM model_state WHERE id=1").fetchone()
         weights = learn.loads(None if not state else state["weights"])
         seen = 0 if not state else int(state["windows_learned"])
+        blend = bool(state and state["low_conviction_blend"])
     feats = learn.features(book)
     p_learned = learn.predict(weights, feats, p_market, seen)
+    if blend:
+        p_learned = learn.blend_low_conviction(p_learned, p_market, learn.low_conviction(book))
     shadow_now = _shadow_from_forecast(p_learned, ask_up, ask_down, seen)
     picked_side, picked_confidence = decide.public_model_decision(
         p_learned, p_market, barrier.get("pUp"), barrier.get("livePrice"), barrier.get("priceToBeat")
@@ -2291,7 +2300,7 @@ def _live_learn_rows() -> list[dict[str, Any]]:
         rows = con.execute(
             """SELECT w.window_start, w.recorded_at, w.strike, w.price_to_beat, w.spot, w.live_price,
                       w.final_price, w.p_up, w.ask_up, w.ask_down, w.bid_up, w.bid_down, w.spread_up,
-                      w.outcome, w.decision, w.features, w.missed, p.verdict, p.why
+                      w.outcome, w.decision, w.confidence, w.features, w.missed, p.verdict, p.why
                FROM window_log w
                LEFT JOIN window_postmortem p ON p.window_start=w.window_start
                WHERE w.outcome IN ('UP','DOWN')
@@ -2309,7 +2318,7 @@ def maybe_learn_cycle() -> dict[str, Any] | None:
         state = con.execute(
             "SELECT analyzed_through, first_cycle_done FROM learn_state WHERE id=1"
         ).fetchone()
-        model = con.execute("SELECT weights, windows_learned FROM model_state WHERE id=1").fetchone()
+        model = con.execute("SELECT weights, windows_learned, low_conviction_blend FROM model_state WHERE id=1").fetchone()
     first = state is None or int(state["first_cycle_done"] or 0) == 0
     analyzed = 0 if not state or state["analyzed_through"] is None else int(state["analyzed_through"])
     fresh = [row for row in rows if int(row["window_start"]) > analyzed]
@@ -2317,6 +2326,7 @@ def maybe_learn_cycle() -> dict[str, Any] | None:
         return None
     weights = learn.loads(None if not model else model["weights"])
     seen = 0 if not model else int(model["windows_learned"])
+    blend = bool(model and model["low_conviction_blend"])
     batch = rows if first else fresh
     # El holdout reciente sale de las ventanas en vivo ya puntuables. El lote nuevo
     # entra en el análisis; el ajuste no ve las 5 más recientes.
@@ -2325,6 +2335,7 @@ def maybe_learn_cycle() -> dict[str, Any] | None:
         seen=seen,
         live_rows=rows if first else ( [row for row in rows if int(row["window_start"]) <= analyzed] + fresh ),
         first=first,
+        blend=blend,
     )
     if not first:
         result["windowsAnalyzed"] = len(batch)
@@ -2342,16 +2353,16 @@ def maybe_learn_cycle() -> dict[str, Any] | None:
         )
         cycle_id = cur.lastrowid
         con.execute(
-            """INSERT INTO model_version(created_at, weights, windows_learned, accepted, cycle_id)
-               VALUES (?,?,?,?,?)""",
-            (result["at"], learn.dumps(result["candidateWeights"]), int(result["candidateSeen"]), 1 if result["accepted"] else 0, cycle_id),
+            """INSERT INTO model_version(created_at, weights, windows_learned, accepted, cycle_id, low_conviction_blend)
+               VALUES (?,?,?,?,?,?)""",
+            (result["at"], learn.dumps(result["candidateWeights"]), int(result["candidateSeen"]), 1 if result["accepted"] else 0, cycle_id, 1 if result.get("candidateBlend") else 0),
         )
         version_id = con.execute("SELECT MAX(id) FROM model_version").fetchone()[0]
         if result["accepted"]:
             con.execute(
-                """INSERT INTO model_state(id, weights, windows_learned, updated_at) VALUES (1,?,?,?)
-                   ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at""",
-                (learn.dumps(result["weights"]), int(result["seen"]), learn.utc_now()),
+                """INSERT INTO model_state(id, weights, windows_learned, updated_at, low_conviction_blend) VALUES (1,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at, low_conviction_blend=excluded.low_conviction_blend""",
+                (learn.dumps(result["weights"]), int(result["seen"]), learn.utc_now(), 1 if result.get("blend") else 0),
             )
         con.execute(
             """INSERT INTO learn_state(id, analyzed_through, first_cycle_done, active_version) VALUES (1,?,?,?)
@@ -2379,15 +2390,15 @@ def restore_previous_model() -> bool:
     """Vuelve a la versión aceptada anterior, si existe."""
     with database() as con:
         rows = con.execute(
-            "SELECT id, weights, windows_learned FROM model_version WHERE accepted=1 ORDER BY id DESC LIMIT 2"
+            "SELECT id, weights, windows_learned, low_conviction_blend FROM model_version WHERE accepted=1 ORDER BY id DESC LIMIT 2"
         ).fetchall()
         if len(rows) < 2:
             return False
         previous = rows[1]
         con.execute(
-            """INSERT INTO model_state(id, weights, windows_learned, updated_at) VALUES (1,?,?,?)
-               ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at""",
-            (previous["weights"], int(previous["windows_learned"]), learn.utc_now()),
+            """INSERT INTO model_state(id, weights, windows_learned, updated_at, low_conviction_blend) VALUES (1,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at, low_conviction_blend=excluded.low_conviction_blend""",
+            (previous["weights"], int(previous["windows_learned"]), learn.utc_now(), int(previous["low_conviction_blend"] or 0)),
         )
         con.execute(
             "UPDATE learn_state SET active_version=? WHERE id=1",

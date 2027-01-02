@@ -1,0 +1,2 @@
+ALTER TABLE model_state ADD COLUMN IF NOT EXISTS low_conviction_blend INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE model_version ADD COLUMN IF NOT EXISTS low_conviction_blend INTEGER NOT NULL DEFAULT 0;

@@ -102,6 +102,16 @@ class LearnCycleTests(unittest.TestCase):
         self.assertGreaterEqual(analysis["misses"], 1)
         self.assertTrue(any("sin decisión" in note for note in analysis["missNotes"]))
 
+    def test_low_conviction_miss_is_named_in_the_postmortem(self):
+        rows = [live_row(1000 + i * 300, "UP", "UP", 0.72, 0.58, 0.44, spot=100.4) for i in range(6)]
+        miss = live_row(4000, "UP", "DOWN", 0.47, 0.49, 0.53, spot=100.005, strike=100.0)
+        miss["confidence"] = 0.53
+        rows.append(miss)
+        analysis = learn_cycle.analyze(rows, learn.blank_weights())
+        self.assertGreaterEqual(analysis["lowConvictionMisses"], 1)
+        self.assertTrue(any("Baja convicción" in note for note in analysis["missNotes"]))
+        self.assertTrue(learn.low_conviction(miss))
+
     def test_historical_holdout_file_has_verified_rows(self):
         rows = learn_cycle.load_holdout()
         self.assertEqual(len(rows), 1289)
