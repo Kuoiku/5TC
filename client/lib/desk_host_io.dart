@@ -91,7 +91,7 @@ Future<void> _api(HttpRequest request) async {
   var status = 200;
   try {
     if (path == '/api/health') {
-      body = {'ok': true, 'app': '5TC', 'version': '2.7', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
+      body = {'ok': true, 'app': '5TC', 'version': '2.7.1', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
     } else if (path == '/api/background') {
       body = await _background(request);
     } else if (path == '/api/twap') {

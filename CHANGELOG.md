@@ -1,5 +1,9 @@
 # 5TC — CHANGELOG
 
+## v2.7.1 — 2027-01-02
+
+- La pantalla principal oculta textos de fuente, el título y el slug del mercado, varias métricas del libro, el papel, parte del modelo aprendido, el historial y cuatro iconos del lateral. Esos datos, el CSV y la lógica siguen en el código.
+
 ## v2.7 — 2027-01-02
 
 - Cerrar y volver a abrir la app ya no borra las ventanas, el historial, el papel ni las estadísticas. Quedan en el aparato y se cargan al arrancar.

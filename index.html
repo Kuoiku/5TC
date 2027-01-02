@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/5tc.css?v=2.7">
+  <link rel="stylesheet" href="/css/5tc.css?v=2.7.1">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
@@ -40,10 +40,10 @@
       <a class="brand-mark" href="#top" aria-label="5TC inicio"><span>5</span><i>T</i><b>C</b></a>
       <div class="side-rule"></div>
       <a class="side-icon active" href="#terminal" title="Terminal BTC" aria-label="Terminal BTC"><svg viewBox="0 0 24 24"><path d="M3 17 9 11l4 4 8-10M15 5h6v6"/></svg></a>
-      <a class="side-icon" href="#indicators" title="Indicadores" aria-label="Indicadores"><svg viewBox="0 0 24 24"><path d="M3 19h18M5 16l4-5 4 3 6-9"/><path d="M16 5h3v3"/></svg></a>
-      <a class="side-icon" href="#context" title="Contexto" aria-label="Contexto"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 5-7"/></svg></a>
-      <a class="side-icon" href="#news" title="Noticias" aria-label="Noticias"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></a>
-      <a class="side-icon" href="#learn" title="Learn" aria-label="Learn"><svg viewBox="0 0 24 24"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/><path d="M7 9h2M16 9h2M7 13h2M16 13h2"/></svg></a>
+      <a class="side-icon main-hide" href="#indicators" title="Indicadores" aria-label="Indicadores"><svg viewBox="0 0 24 24"><path d="M3 19h18M5 16l4-5 4 3 6-9"/><path d="M16 5h3v3"/></svg></a>
+      <a class="side-icon main-hide" href="#context" title="Contexto" aria-label="Contexto"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l3-4 3 2 5-7"/></svg></a>
+      <a class="side-icon main-hide" href="#news" title="Noticias" aria-label="Noticias"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></a>
+      <a class="side-icon main-hide" href="#learn" title="Learn" aria-label="Learn"><svg viewBox="0 0 24 24"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/><path d="M7 9h2M16 9h2M7 13h2M16 13h2"/></svg></a>
       <div class="side-spacer"></div>
       <button class="side-icon" id="feedbackOpen" title="Enviar comentario" aria-label="Enviar comentario"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8 8 0 0 1-3.4-.8L4 20l1.5-4A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg></button>
       <div class="side-live" id="sideLive"><span class="pulse"></span><small id="sideLiveText">CONNECTING</small></div>
@@ -67,12 +67,12 @@
             <div class="price-block">
               <div class="micro-label">BITCOIN / USD <span class="live-chip" id="livePriceLabel">● POLYMARKET</span></div>
               <div class="price-row"><strong id="btcPrice">sin dato</strong><i class="match-dot" id="liveMatchDot" aria-label="Precio en vivo"></i><span id="priceChange" class="change neutral">sin dato</span></div>
-              <div class="price-foot"><span id="priceSource">Fuente: TWAP Chainlink de Polymarket · esperando datos</span><span id="priceUpdated">sin dato</span></div>
+              <div class="price-foot"><span id="priceSource" class="main-hide">Fuente: TWAP Chainlink de Polymarket · esperando datos</span><span id="priceUpdated">sin dato</span></div>
             </div>
             <div class="price-block barrier-block">
               <div class="micro-label" id="heroStrikeLabel">PRICE TO BEAT</div>
               <div class="price-row"><strong id="heroStrikeValue">sin dato</strong><i class="match-dot" id="beatMatchDot" aria-label="Price to beat"></i></div>
-              <div class="price-foot"><span id="heroStrikeSource">Barrera pendiente</span></div>
+              <div class="price-foot main-hide"><span id="heroStrikeSource" class="main-hide">Barrera pendiente</span></div>
             </div>
           </div>
         </div>
@@ -95,15 +95,15 @@
       <div class="dashboard-grid" id="terminal">
         <section class="panel polymarket-panel">
             <div class="panel-head compact-head"><div><div class="panel-kicker">PREDICTION MARKET</div><h2>POLYMARKET <span class="poly-live" id="polyConnection">● STATUS</span></h2></div><span class="market-tag small">BTC 5M</span></div>
-            <div class="poly-title" id="polyTitle">Buscando mercado activo…</div>
-            <div class="poly-slug" id="polySlug">sin dato</div>
+            <div class="poly-title main-hide" id="polyTitle">Buscando mercado activo…</div>
+            <div class="poly-slug main-hide" id="polySlug">sin dato</div>
             <div class="poly-quotes">
               <div class="poly-quote up"><span>UP · ASK EJECUTABLE</span><b id="polyUp">sin dato</b><small id="polyUpBid">BID sin dato</small></div>
               <div class="poly-quote down"><span>DOWN · ASK EJECUTABLE</span><b id="polyDown">sin dato</b><small id="polyDownBid">BID sin dato</small></div>
             </div>
-            <div class="poly-micro"><div><span id="strikeLabel">BARRERA</span><b id="strikeValue">sin dato</b></div><div><span id="distanceLabel">PRECIO EST. − BARRERA</span><b id="strikeDistance">sin dato</b></div><div><span>P(UP) EXPERIMENTAL</span><b id="probabilityValue">sin dato</b></div>
-              <div><span>MID UP</span><b id="polyMid">sin dato</b></div>
-              <div><span>SPREAD UP</span><b id="polySpread">sin dato</b></div>
+            <div class="poly-micro"><div class="main-hide"><span id="strikeLabel">BARRERA</span><b id="strikeValue">sin dato</b></div><div class="main-hide"><span id="distanceLabel">PRECIO EST. − BARRERA</span><b id="strikeDistance">sin dato</b></div><div class="main-hide"><span>P(UP) EXPERIMENTAL</span><b id="probabilityValue">sin dato</b></div>
+              <div class="main-hide"><span>MID UP</span><b id="polyMid">sin dato</b></div>
+              <div class="main-hide"><span>SPREAD UP</span><b id="polySpread">sin dato</b></div>
               <div><span>TAMAÑO ASK</span><b id="polyAskSize">sin dato</b></div>
               <div><span>COSTE AL ASK</span><b id="polyCost">sin dato</b></div>
             </div>
@@ -114,24 +114,24 @@
               <ul id="decisionReasons"></ul>
               <div class="fee-line" id="polyFee">comisión no informada</div>
             </div>
-            <div class="poly-bottom"><span id="polyLiquidity">Liquidez: sin dato</span><a id="polyLink" href="https://polymarket.com" target="_blank" rel="noopener">VER MERCADO ↗</a></div>
-            <div class="poly-note" id="polyNote"></div>
-            <div class="paper-line" id="paperSummary">Registro en papel: esperando al servidor.</div>
-            <div class="paper-line" id="paperBuckets"></div>
+            <div class="poly-bottom main-hide"><span id="polyLiquidity">Liquidez: sin dato</span><a id="polyLink" href="https://polymarket.com" target="_blank" rel="noopener">VER MERCADO ↗</a></div>
+            <div class="poly-note main-hide" id="polyNote"></div>
+            <div class="paper-line main-hide" id="paperSummary">Registro en papel: esperando al servidor.</div>
+            <div class="paper-line main-hide" id="paperBuckets"></div>
             <div class="model-panel" id="modelPanel">
               <div class="model-kicker">MODELO APRENDIDO · WALK-FORWARD</div>
               <div class="model-grid">
                 <div><span>MUESTRA</span><b id="modelWindows">sin dato</b></div>
-                <div><span>ACIERTO RECOMENDADAS</span><b id="modelHit">sin dato</b></div>
-                <div><span>COBERTURA</span><b id="modelCover">sin dato</b></div>
-                <div><span>P&amp;L VS MERCADO</span><b id="modelPnl">sin dato</b></div>
+                <div class="main-hide"><span>ACIERTO RECOMENDADAS</span><b id="modelHit">sin dato</b></div>
+                <div class="main-hide"><span>COBERTURA</span><b id="modelCover">sin dato</b></div>
+                <div class="main-hide"><span>P&amp;L VS MERCADO</span><b id="modelPnl">sin dato</b></div>
               </div>
-              <div class="paper-line" id="modelInterval">Intervalo: todavía no hay recomendaciones resueltas.</div>
-              <div class="paper-line" id="modelCalibration">Calibración del modelo: esperando ventanas resueltas.</div>
-              <div class="paper-line" id="modelUpdated">Última actualización: sin dato</div>
+              <div class="paper-line main-hide" id="modelInterval">Intervalo: todavía no hay recomendaciones resueltas.</div>
+              <div class="paper-line main-hide" id="modelCalibration">Calibración del modelo: esperando ventanas resueltas.</div>
+              <div class="paper-line main-hide" id="modelUpdated">Última actualización: sin dato</div>
             </div>
-            <div class="paper-actions"><a id="paperCsv" href="/api/paper.csv">EXPORTAR CSV</a></div>
-            <div class="history-panel" id="historyPanel">
+            <div class="paper-actions main-hide"><a id="paperCsv" href="/api/paper.csv">EXPORTAR CSV</a></div>
+            <div class="history-panel main-hide" id="historyPanel">
               <div class="model-kicker">HISTORIAL Y LECCIONES</div>
               <div class="paper-line" id="learnCycle">Último ciclo: todavía no hay un ciclo de aprendizaje.</div>
               <div class="paper-line" id="lessonSummary">Lecciones: todavía no hay ventanas con post-mortem.</div>
@@ -177,7 +177,7 @@
       </section>
 
       <section class="indicator-section" id="indicators">
-        <div class="section-title"><div><span class="panel-kicker">TECHNICAL SNAPSHOT</span><h2>INDICADORES EN TIEMPO REAL</h2></div><span class="section-note">Cálculo local · velas Binance · se excluye la vela abierta donde corresponde</span></div>
+        <div class="section-title"><div><span class="panel-kicker">TECHNICAL SNAPSHOT</span><h2>INDICADORES EN TIEMPO REAL</h2></div><span class="section-note main-hide">Cálculo local · velas Binance · se excluye la vela abierta donde corresponde</span></div>
         <div class="indicators-grid">
           <article class="panel indicator-card"><div class="indicator-head"><div><span class="indicator-name">RSI <small>(14)</small></span><small class="indicator-sub">MOMENTUM · 1M CERRADO</small></div><b id="rsiValue">sin dato</b></div><canvas id="rsiCanvas" height="84"></canvas><div class="indicator-foot"><span id="rsiHint">50 = neutro</span></div></article>
           <article class="panel indicator-card"><div class="indicator-head"><div><span class="indicator-name">VOLUME</span><small class="indicator-sub">5M CERRADA · BASE BTC</small></div><b id="volumeValue">sin dato</b></div><canvas id="volumeCanvas" height="84"></canvas><div class="indicator-foot"><span>Cerrada <b id="volumeNow">sin dato</b></span><span>Media previa <b id="volumeAvg">sin dato</b></span></div></article>
@@ -393,7 +393,7 @@
       </section>
 
       <footer class="footer-bar">
-        <div class="footer-brand"><b>5TC</b><span>v2.7</span></div>
+        <div class="footer-brand"><b>5TC</b><span>v2.7.1</span></div>
         <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><span class="footer-feedback"><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><span id="windowCountBadge" class="window-count" title="Ventanas recolectadas">sin dato</span></span><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
       </footer>
     </main>
@@ -448,9 +448,9 @@
     </section>
   </div>
 
-  <script src="/js/indicators.js?v=2.7"></script>
-  <script src="/js/engine.js?v=2.7"></script>
-  <script src="/js/5tc.js?v=2.7"></script>
+  <script src="/js/indicators.js?v=2.7.1"></script>
+  <script src="/js/engine.js?v=2.7.1"></script>
+  <script src="/js/5tc.js?v=2.7.1"></script>
   <script>
     (function () {
       try {
