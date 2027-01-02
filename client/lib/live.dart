@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'book_store.dart';
+import 'poly_prices.dart';
 
 import 'package:five_tc_brain/decide.dart';
 import 'package:five_tc_brain/gate.dart';
@@ -59,8 +60,11 @@ class LiveDesk {
 
   List<Map<String, dynamic>> resolvedRows() => List<Map<String, dynamic>>.from(_resolved);
 
+  final PolyPrices _poly = PolyPrices();
+
   Future<(double?, double?)> prices(int start) async {
-    return (await _liveTwap(start), await _priceToBeat(start));
+    final quote = await _poly.read(start);
+    return (quote.liveStale ? null : quote.livePrice, quote.priceToBeat);
   }
 
   Future<void> refresh() async {
@@ -83,8 +87,9 @@ class LiveDesk {
     final start = now - (now % 300);
     final elapsed = now - start;
     await _resolvePrevious(start);
-    final beat = await _priceToBeat(start);
-    final live = await _liveTwap(start);
+    final quote = await _poly.read(start);
+    final beat = quote.priceToBeat;
+    final live = quote.liveStale ? null : quote.livePrice;
     if (live != null) {
       _twap.add({'t': now, 'p': live});
       _twap.removeWhere((item) => (item['t'] as int) < now - 400);
@@ -367,31 +372,10 @@ class LiveDesk {
   }
 
   Future<Map<String, dynamic>?> _gamma(String slug) async {
-    final res = await http.get(Uri.parse('https://gamma-api.polymarket.com/events?slug=$slug')).timeout(const Duration(seconds: 8));
+    final res = await http.get(gammaEventsUri(slug)).timeout(const Duration(seconds: 8));
     final payload = jsonDecode(res.body);
     if (payload is! List || payload.isEmpty || payload.first is! Map) return null;
     return Map<String, dynamic>.from(payload.first as Map);
-  }
-
-  Future<double?> _priceToBeat(int start) async {
-    final payload = await _gamma('btc-updown-5m-$start');
-    final meta = payload?['eventMetadata'];
-    if (meta is Map && meta['priceToBeat'] != null) return _num(meta['priceToBeat']);
-    return null;
-  }
-
-  Future<double?> _liveTwap(int start) async {
-    final uri = Uri.https('polymarket.com', '/api/crypto/price-history', {
-      'symbol': 'BTC',
-      'eventStartTime': DateTime.fromMillisecondsSinceEpoch(start * 1000, isUtc: true).toIso8601String(),
-      'twapEnabled': 'true',
-      'twapLookbackSeconds': '60',
-      'variant': 'fiveminute',
-    });
-    final res = await http.get(uri).timeout(const Duration(seconds: 8));
-    final payload = jsonDecode(res.body);
-    if (payload is! List || payload.isEmpty) return null;
-    return _num(payload.last['value']);
   }
 
   Future<Map<String, dynamic>> _book(int start) async {

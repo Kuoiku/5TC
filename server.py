@@ -71,7 +71,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.5.2"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -666,14 +666,36 @@ def polymarket_live_twap(start: int) -> dict[str, Any]:
             "variant": "fiveminute",
             "endDate": _iso_z(start + 300),
         })
-        payload = http_json("https://polymarket.com/api/crypto/price-history?" + query, timeout=8)
-        if not isinstance(payload, list) or not payload:
-            raise ValueError("Polymarket no devolvió el historial TWAP")
-        last = payload[-1]
-        price = _as_float(last.get("value") if isinstance(last, dict) else None)
-        stamp = last.get("timestamp") if isinstance(last, dict) else None
+        price = None
+        stamp = None
+        stale = False
+        source = "polymarket-price-history-twap60"
+        try:
+            payload = http_json("https://polymarket.com/api/crypto/price-history?" + query, timeout=8)
+            if isinstance(payload, list) and payload and isinstance(payload[-1], dict):
+                price = _btc_price(payload[-1].get("value"))
+                stamp = payload[-1].get("timestamp")
+        except Exception:
+            price = None
         if price is None:
-            raise ValueError("El último punto TWAP no trae precio")
+            previous_query = urllib.parse.urlencode({
+                "symbol": "BTC",
+                "eventStartTime": _iso_z(start - 300),
+                "twapEnabled": "true",
+                "historySeed": "true",
+                "twapLookbackSeconds": "60",
+                "variant": "fiveminute",
+                "endDate": _iso_z(start),
+            })
+            try:
+                previous = http_json("https://polymarket.com/api/crypto/price-history?" + previous_query, timeout=8)
+                if isinstance(previous, list) and previous and isinstance(previous[-1], dict):
+                    price = _btc_price(previous[-1].get("value"))
+                    stamp = previous[-1].get("timestamp")
+                    stale = price is not None
+                    source = "polymarket-price-history-twap60-previous"
+            except Exception:
+                price = None
         open_price = None
         try:
             opened = http_json(
@@ -688,14 +710,17 @@ def polymarket_live_twap(start: int) -> dict[str, Any]:
                 timeout=8,
             )
             if isinstance(opened, dict):
-                open_price = _as_float(opened.get("openPrice"))
+                open_price = _btc_price(opened.get("openPrice"))
         except Exception:
             open_price = None
+        if price is None and open_price is None:
+            raise ValueError("Polymarket no devolvió el historial TWAP")
         return {
             "price": price,
             "timestamp": stamp,
             "openPrice": open_price,
-            "source": "polymarket-price-history-twap60",
+            "stale": stale,
+            "source": source,
             "retrieved_at": utc_iso(),
         }
     return cached("poly-twap:" + str(start), 1, load, stale_ttl=4)
@@ -709,15 +734,15 @@ def official_window(start: int) -> dict[str, Any]:
             raw = events[0].get("eventMetadata") or {}
             if isinstance(raw, dict):
                 meta = raw
-        beat = _as_float(meta.get("priceToBeat"))
-        final = _as_float(meta.get("finalPrice"))
+        beat = _btc_price(meta.get("priceToBeat"))
+        final = _btc_price(meta.get("finalPrice"))
         source = "gamma-priceToBeat" if beat is not None else None
         if beat is None:
             previous = gamma_events("btc-updown-5m-" + str(start - 300))
             prev_meta = {}
             if previous and isinstance(previous[0], dict) and isinstance(previous[0].get("eventMetadata"), dict):
                 prev_meta = previous[0]["eventMetadata"]
-            prev_final = _as_float(prev_meta.get("finalPrice"))
+            prev_final = _btc_price(prev_meta.get("finalPrice"))
             if prev_final is not None:
                 beat = prev_final
                 source = "gamma-previous-finalPrice"
@@ -728,7 +753,7 @@ def official_window(start: int) -> dict[str, Any]:
             "official": beat is not None,
             "retrieved_at": utc_iso(),
         }
-    return cached("official:" + str(start), 10, load, stale_ttl=30)
+    return cached("official:" + str(start), 1, load, stale_ttl=30)
 
 
 def polymarket_event(slug: str) -> dict[str, Any]:
@@ -831,6 +856,13 @@ def _as_float(value):
         return result if result == result else None
     except (TypeError, ValueError):
         return None
+
+
+def _btc_price(value):
+    price = _as_float(value)
+    if price is None or price <= 0:
+        return None
+    return price
 
 
 def norm_cdf(z: float) -> float:
@@ -979,7 +1011,9 @@ def _refresh_twap_async() -> None:
 
 def barrier_snapshot(now: int | None = None) -> dict[str, Any]:
     if now is None:
-        return cached("barrier:live", 1, lambda: _barrier_snapshot(None), stale_ttl=4)
+        start = int(time.time())
+        start -= start % 300
+        return cached("barrier:live:" + str(start), 1, lambda: _barrier_snapshot(None), stale_ttl=4)
     return _barrier_snapshot(now)
 
 
@@ -997,11 +1031,11 @@ def _barrier_snapshot(now: int | None = None) -> dict[str, Any]:
     estimated = estimated_barrier(stamp)
     worker.join(timeout=8)
     official = official_box.get("value") or {"priceToBeat": None, "finalPrice": None, "source": None, "official": False}
-    live = {"price": None, "openPrice": None, "timestamp": None, "source": None}
+    live = {"price": None, "openPrice": None, "timestamp": None, "source": None, "stale": False}
     try:
         live = polymarket_live_twap(start)
     except Exception:
-        live = {"price": None, "openPrice": None, "timestamp": None, "source": None}
+        live = {"price": None, "openPrice": None, "timestamp": None, "source": None, "stale": False}
     gamma_beat = official.get("priceToBeat") if official.get("official") else None
     page_beat = gamma_beat if gamma_beat is not None else live.get("openPrice")
     strike = page_beat if page_beat is not None else estimated.get("strike")
@@ -1036,6 +1070,7 @@ def _barrier_snapshot(now: int | None = None) -> dict[str, Any]:
         "twapNow": price,
         "livePrice": price,
         "livePriceAt": live.get("timestamp"),
+        "liveStale": bool(live.get("stale")),
         "binanceEstimate": estimated.get("twapNow") if estimated.get("twapNow") is not None else estimated.get("spot"),
         "pUp": p_up,
         "distance": (price - strike) if price is not None and strike is not None else None,

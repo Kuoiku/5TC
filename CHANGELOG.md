@@ -1,5 +1,11 @@
 # 5TC — CHANGELOG
 
+## v2.5.2 — 2027-01-02
+
+- El APK y el EXE piden el TWAP de Polymarket con la consulta que no se queda vacía al abrir la ventana, y leen Gamma sin la respuesta cacheada de 5 minutos.
+- El price to beat oficial usa el priceToBeat de Gamma o el finalPrice de la ventana anterior. Si todavía no está, se reintenta cada poco.
+- Un precio ausente o en cero ya no se muestra como $0.00. Queda el último valor bueno marcado como atrasado, o sin dato.
+
 ## v2.5.1 — 2027-01-02
 
 - Desde el minuto 3 el lado público es UP si P(UP) experimental es al menos 0.5, y DOWN si es menor. La confianza es la probabilidad del lado elegido.

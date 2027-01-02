@@ -7,10 +7,12 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'live.dart';
+import 'poly_prices.dart';
 
 LiveDesk? desk;
 HttpServer? _server;
 final Map<String, dynamic> _cache = {};
+final PolyPrices _poly = PolyPrices();
 
 void bindDesk(LiveDesk value) {
   desk = value;
@@ -83,7 +85,7 @@ Future<void> _api(HttpRequest request) async {
   var status = 200;
   try {
     if (path == '/api/health') {
-      body = {'ok': true, 'app': '5TC', 'version': '2.5.1', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
+      body = {'ok': true, 'app': '5TC', 'version': '2.5.2', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
     } else if (path == '/api/twap') {
       body = await _twap();
     } else if (path == '/api/polymarket') {
@@ -136,31 +138,36 @@ Future<void> _api(HttpRequest request) async {
 Future<Map<String, dynamic>> _twap() async {
   final now = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
   final start = now - (now % 300);
-  final liveDesk = desk;
-  final pair = liveDesk == null ? (await _live(start), await _beat(start)) : await liveDesk.prices(start);
-  final live = pair.$1;
-  final beat = pair.$2;
-  final sigma = await _sigma();
+  final quote = await _poly.read(start);
+  final live = quote.livePrice;
+  final beat = quote.priceToBeat;
+  double? sigma;
+  try {
+    sigma = await _sigma();
+  } catch (_) {
+    sigma = null;
+  }
   final shownBeat = beat == null ? null : '\$${beat.toStringAsFixed(2)}';
   final shownLive = live == null ? null : '\$${live.toStringAsFixed(2)}';
   return {
-    'official': beat != null,
-    'source': beat != null ? 'gamma-priceToBeat' : null,
+    'official': quote.official,
+    'source': quote.beatSource,
     'windowStart': start,
     'secondsLeft': max(0, start + 300 - now),
     'strike': beat,
     'strikeReady': beat != null,
     'livePrice': live,
     'twapNow': live,
+    'liveStale': quote.liveStale,
     'sigma1m': sigma,
     'pUp': null,
     'priceCheck': {
       'priceToBeatShown': shownBeat,
       'priceToBeatPoly': shownBeat,
-      'priceToBeatMatch': beat != null,
+      'priceToBeatMatch': quote.official,
       'liveShown': shownLive,
       'livePoly': shownLive,
-      'liveMatch': live != null,
+      'liveMatch': live != null && !quote.liveStale,
       'note': 'Price to beat y precio actual salen de Polymarket.',
     },
   };
@@ -168,7 +175,7 @@ Future<Map<String, dynamic>> _twap() async {
 
 Future<Map<String, dynamic>> _polymarket(String slug) async {
   if (!RegExp(r'^btc-updown-5m-\d{9,11}$').hasMatch(slug)) return {'found': false, 'slug': slug};
-  final events = await _list(Uri.parse('https://gamma-api.polymarket.com/events?slug=$slug'));
+  final events = await _list(gammaEventsUri(slug));
   if (events.isEmpty || events.first is! Map) return {'found': false, 'slug': slug};
   final event = Map<String, dynamic>.from(events.first as Map);
   final markets = event['markets'];
@@ -192,7 +199,7 @@ Future<Map<String, dynamic>> _polymarket(String slug) async {
     'downToken': map['down'],
     'up': up,
     'down': down,
-    'priceToBeat': _num(meta['priceToBeat']),
+    'priceToBeat': positivePrice(meta['priceToBeat']),
     'liquidity': _num(market['liquidity'] ?? event['liquidity']),
     'resolutionSource': market['resolutionSource'] ?? event['resolutionSource'] ?? '',
     'description': market['description'] ?? '',
@@ -302,27 +309,6 @@ Future<dynamic> _cached(String key, int ttl, Future<dynamic> Function() load) as
   final value = await load();
   _cache[key] = {'at': DateTime.now().millisecondsSinceEpoch, 'value': value};
   return value;
-}
-
-Future<double?> _beat(int start) async {
-  final events = await _list(Uri.parse('https://gamma-api.polymarket.com/events?slug=btc-updown-5m-$start'));
-  if (events.isEmpty || events.first is! Map) return null;
-  final meta = (events.first as Map)['eventMetadata'];
-  if (meta is Map) return _num(meta['priceToBeat']);
-  return null;
-}
-
-Future<double?> _live(int start) async {
-  final uri = Uri.https('polymarket.com', '/api/crypto/price-history', {
-    'symbol': 'BTC',
-    'eventStartTime': DateTime.fromMillisecondsSinceEpoch(start * 1000, isUtc: true).toIso8601String(),
-    'twapEnabled': 'true',
-    'twapLookbackSeconds': '60',
-    'variant': 'fiveminute',
-  });
-  final payload = await _list(uri);
-  if (payload.isEmpty || payload.last is! Map) return null;
-  return _num((payload.last as Map)['value']);
 }
 
 Future<double?> _sigma() async {

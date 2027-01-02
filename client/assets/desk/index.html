@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/5tc.css?v=2.5.1">
+  <link rel="stylesheet" href="/css/5tc.css?v=2.5.2">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
@@ -389,7 +389,7 @@
       </section>
 
       <footer class="footer-bar">
-        <div class="footer-brand"><b>5TC</b><span>v2.5.1</span></div>
+        <div class="footer-brand"><b>5TC</b><span>v2.5.2</span></div>
         <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><span class="footer-feedback"><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><span id="windowCountBadge" class="window-count" title="Ventanas recolectadas">sin dato</span></span><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
       </footer>
     </main>
@@ -444,9 +444,9 @@
     </section>
   </div>
 
-  <script src="/js/indicators.js?v=2.5.1"></script>
-  <script src="/js/engine.js?v=2.5.1"></script>
-  <script src="/js/5tc.js?v=2.5.1"></script>
+  <script src="/js/indicators.js?v=2.5.2"></script>
+  <script src="/js/engine.js?v=2.5.2"></script>
+  <script src="/js/5tc.js?v=2.5.2"></script>
   <script>
     (function () {
       try {
@@ -468,9 +468,10 @@
         var raw = localStorage.getItem('5tc-twap');
         if (!raw) return;
         var twap = JSON.parse(raw).value || {};
-        var money = function (v) { return Number.isFinite(Number(v)) ? '$' + Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : 'sin dato'; };
-        if (Number.isFinite(Number(twap.livePrice))) document.getElementById('btcPrice').textContent = money(twap.livePrice);
-        if (Number.isFinite(Number(twap.strike))) document.getElementById('heroStrikeValue').textContent = money(twap.strike);
+        var btc = function (v) { var n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n > 0 ? n : null; };
+        var money = function (v) { var n = btc(v); return n == null ? 'sin dato' : '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); };
+        if (btc(twap.livePrice)) document.getElementById('btcPrice').textContent = money(twap.livePrice);
+        if (btc(twap.strike)) document.getElementById('heroStrikeValue').textContent = money(twap.strike);
       } catch (e) {}
     })();
   </script>

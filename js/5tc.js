@@ -11,7 +11,7 @@
     trades: [], book: null, futures: null, fear: null, polymarket: null,
     marketStart: 0, lastSignal: null, lastSnapshotAt: 0, clockOffsetMs: 0, clockSynced: false,
     newsAt: 0, newsBusy: false, refreshBusy: false, restTimer: null,
-    twap: null, twapAt: 0, geoblock: null, paper: null, depthAt: 0, futuresAt: 0,
+    twap: null, twapAt: 0, lastLive: null, lastLiveWindow: 0, lastBeat: null, lastBeatWindow: 0, twapRetry: null, geoblock: null, paper: null, depthAt: 0, futuresAt: 0,
     wsAttempt: 0, clob: null, clobGen: 0, clobState: 'off', clobAt: 0, clobTimer: null, clobAttempt: 0,
     clockStarted: false, clockWorker: null, clockSecond: '',
     flow: null, macroAt: 0, authMode: 'password',
@@ -34,6 +34,15 @@
   const pct = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : 'sin dato';
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const valid = v => Number.isFinite(v);
+  const btcPrice = v => {
+    if (v == null || v === '') return null;
+    const n = typeof v === 'number' ? v : Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const btcText = (v, digits = 2) => {
+    const n = btcPrice(v);
+    return n == null ? 'sin dato' : '$' + n.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  };
   const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const safeHttpUrl = value => {
     try {
@@ -370,21 +379,29 @@
     el.className = 'feed-state ' + mode;
     el.querySelector('b').textContent = mode === 'live' ? 'LIVE STREAM' : mode === 'rest' ? 'REST FALLBACK' : 'OFFLINE';
     $('systemFooter').textContent = mode === 'live' ? 'WEBSOCKET ACTIVO · BINANCE SPOT' : mode === 'rest' ? 'REST ACTIVO · STREAM NO DISPONIBLE' : 'FUENTE DE MERCADO SIN CONEXIÓN';
-    const polyLive = state.twap && Number.isFinite(Number(state.twap.livePrice));
-    $('priceSource').textContent = polyLive
+    const polyLive = btcPrice(state.twap && state.twap.livePrice);
+    const liveStale = !polyLive || !!(state.twap && state.twap.liveStale) || !state.twapAt || Date.now() - state.twapAt > 8000;
+    $('priceSource').textContent = polyLive && !liveStale
       ? 'Polymarket · TWAP Chainlink 60 s. El spot de Binance queda aparte.'
-      : 'Sin TWAP público de Polymarket · no se muestra Binance como si fuera el precio de la página';
+      : (btcPrice(state.lastLive)
+        ? 'Último TWAP de Polymarket · atrasado. El spot de Binance queda aparte.'
+        : 'Sin TWAP público de Polymarket · no se muestra Binance como si fuera el precio de la página');
     const label = mode === 'live' ? 'LIVE STREAM' : mode === 'rest' ? 'REST FALLBACK' : 'OFFLINE';
     $('sideLiveText').textContent = mode === 'live' ? 'LIVE' : mode === 'rest' ? 'REST' : 'OFF';
     $('sideLive').className = 'side-live ' + mode;
-    $('livePriceLabel').textContent = (state.twap && Number.isFinite(Number(state.twap.livePrice))) ? '● POLYMARKET' : '● SIN TWAP';
+    $('livePriceLabel').textContent = btcPrice(state.twap && state.twap.livePrice) && !(state.twap && state.twap.liveStale) ? '● POLYMARKET' : (btcPrice(state.lastLive) ? '● ATRASADO' : '● SIN TWAP');
     const clobLive = state.clobState === 'live' && state.clobAt && Date.now() - state.clobAt < 8000;
     $('polyConnection').textContent = !state.polymarket?.found ? '● NO DATA' : clobLive ? '● CLOB LIVE' : (state.polymarket.stale ? '● STALE' : '● REST FALLBACK');
   }
   function renderTicker() {
-    const polyPrice = state.twap && Number(state.twap.livePrice);
-    if (Number.isFinite(polyPrice)) $('btcPrice').textContent = money(polyPrice, 2);
-    else $('btcPrice').textContent = 'sin dato';
+    const windowStart = Math.floor(marketNowMs() / 300000) * 300;
+    const freshLive = btcPrice(state.twap && state.twap.livePrice);
+    if (freshLive && !(state.twap && state.twap.liveStale)) {
+      state.lastLive = freshLive;
+      state.lastLiveWindow = windowStart;
+    }
+    const shownLive = freshLive || btcPrice(state.lastLive);
+    $('btcPrice').textContent = shownLive ? btcText(shownLive, 2) : 'sin dato';
     if (state.ticker) {
       const c = Number(state.ticker.priceChangePercent);
       const node = $('priceChange'); node.textContent = pct(c); node.className = 'change ' + (c > 0 ? 'up' : c < 0 ? 'down' : 'neutral');
@@ -762,8 +779,8 @@
   function marketProbability(secondsLeft) {
     const twap = state.twap;
     const twapFresh = twap && state.twapAt && Date.now() - state.twapAt < 8000;
-    if (twapFresh && twap.strikeReady && valid(twap.strike) && valid(twap.sigma1m)) {
-      const price = valid(twap.livePrice) ? twap.livePrice : (valid(twap.twapNow) ? twap.twapNow : null);
+    if (twapFresh && twap.strikeReady && btcPrice(twap.strike) && valid(twap.sigma1m)) {
+      const price = btcPrice(twap.livePrice) || btcPrice(twap.twapNow);
       const avgSoFar = secondsLeft < 60 && valid(twap.avgSoFar) ? twap.avgSoFar : price;
       return {
         pUp: valid(twap.pUp) ? twap.pUp : FiveTC.probUp({price, strike: twap.strike, sigma1m: twap.sigma1m, secsLeft: secondsLeft, avgSoFar}),
@@ -805,7 +822,7 @@
       pUp: valid(model.pUp) ? model.pUp : (learnedReady && valid(learned.pLearned) ? learned.pLearned : model.pUp),
       askUp: poly?.up?.ask == null || poly?.up?.ask === '' ? null : Number(poly.up.ask), askDown: poly?.down?.ask == null || poly?.down?.ask === '' ? null : Number(poly.down.ask),
       calibrated: learnedReady, quoteAgeMs, distance: model.distance, sigma1m: model.sigma1m,
-      officialStrike: !!model.official, officialPrice: !!(state.twap && valid(state.twap.livePrice)), geoblocked: !!(state.geoblock && state.geoblock.blocked), priceAgeMs
+        officialStrike: !!model.official, officialPrice: !!(state.twap && btcPrice(state.twap.livePrice) && !state.twap.liveStale), geoblocked: !!(state.geoblock && state.geoblock.blocked), priceAgeMs
     });
     const action = reading.action;
     $('decisionAction').textContent = action;
@@ -847,12 +864,19 @@
     $('strikeLabel').textContent = model.official ? 'BARRERA OFICIAL' : 'BARRERA ESTIMADA';
     $('heroStrikeLabel').textContent = model.official ? 'PRICE TO BEAT · OFICIAL' : 'PRICE TO BEAT · ESTIMADA';
     $('heroStrikeSource').textContent = model.official ? 'Gamma · TWAP Chainlink de resolución' : 'Estimada con Binance · no es la barrera oficial';
-    $('heroStrikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : 'sin dato';
+    const windowStart = Math.floor(marketNowMs() / 300000) * 300;
+    const freshBeat = btcPrice(model.strike);
+    if (freshBeat && model.official) {
+      state.lastBeat = freshBeat;
+      state.lastBeatWindow = windowStart;
+    }
+    const shownBeat = freshBeat || (state.lastBeatWindow === windowStart ? btcPrice(state.lastBeat) : null);
+    $('heroStrikeValue').textContent = shownBeat ? btcText(shownBeat, 2) : 'sin dato';
     const check = state.twap && state.twap.priceCheck;
-    if ($('liveMatchDot')) $('liveMatchDot').className = 'match-dot' + (check && check.liveMatch ? ' ok' : '');
+    if ($('liveMatchDot')) $('liveMatchDot').className = 'match-dot' + (check && check.liveMatch && !(state.twap && state.twap.liveStale) ? ' ok' : '');
     if ($('beatMatchDot')) $('beatMatchDot').className = 'match-dot' + (check && check.priceToBeatMatch ? ' ok' : '');
     $('distanceLabel').textContent = 'TWAP POLY − BARRERA';
-    $('strikeValue').textContent = valid(model.strike) ? money(model.strike, 2) : 'sin dato';
+    $('strikeValue').textContent = shownBeat ? btcText(shownBeat, 2) : 'sin dato';
     $('strikeDistance').textContent = valid(model.distance) ? (model.distance >= 0 ? '+' : '') + money(model.distance, 2) : 'sin dato';
     $('probabilityValue').textContent = valid(model.pUp) ? (model.pUp * 100).toFixed(1) + '%' : 'sin dato';
     renderPaper();
@@ -1027,7 +1051,13 @@
     setInterval(() => {
       if (state.marketStart && state.clobState === 'live') loadPolymarket(state.marketStart, true);
     }, 20000);
-    setInterval(() => loadTwap().catch(() => {}), 1000);
+    const pollTwap = () => {
+      loadTwap().catch(() => {}).finally(() => {
+        const ready = btcPrice(state.twap && state.twap.livePrice) && !(state.twap && state.twap.liveStale) && state.twap && state.twap.official && btcPrice(state.twap.strike);
+        state.twapRetry = setTimeout(pollTwap, ready ? 1000 : 400);
+      });
+    };
+    pollTwap();
     setInterval(() => loadPaper().catch(() => {}), 5000);
     setInterval(() => loadMacro().catch(() => {}), 300000);
     setInterval(() => { if (state.clobState !== 'live' && state.polymarket?.found) connectClob(); }, 15000);
@@ -1053,9 +1083,34 @@
 
   async function loadTwap() {
     const data = await fetchWithTimeout(API + '/twap', 8000);
+    const windowStart = Math.floor(marketNowMs() / 300000) * 300;
+    if (data && data.windowStart != null && Number(data.windowStart) !== windowStart) {
+      if (state.twap && Number(state.twap.windowStart) === windowStart) return;
+      data.liveStale = true;
+      data.official = false;
+      data.strike = null;
+      data.priceToBeat = null;
+      data.strikeReady = false;
+    }
+    const previous = state.twap && Number(state.twap.windowStart) === windowStart ? state.twap : null;
+    if (previous) {
+      if (!btcPrice(data.livePrice) && btcPrice(previous.livePrice)) {
+        data.livePrice = previous.livePrice;
+        data.twapNow = previous.twapNow || previous.livePrice;
+        data.liveStale = true;
+      }
+      if (!btcPrice(data.strike) && btcPrice(previous.strike) && previous.official) {
+        data.strike = previous.strike;
+        data.priceToBeat = previous.priceToBeat || previous.strike;
+        data.official = true;
+        data.strikeReady = true;
+      }
+    }
+    if (!btcPrice(data.livePrice)) data.livePrice = null;
+    if (!btcPrice(data.strike)) data.strike = null;
     state.twap = data;
     state.twapAt = Date.now();
-    remember('twap', data);
+    if (btcPrice(data.livePrice) || btcPrice(data.strike)) remember('twap', data);
     renderDecision();
     renderTicker();
   }
@@ -1146,7 +1201,15 @@
 
   function paintCache() {
     const twap = recall('twap');
-    if (twap) { state.twap = twap; state.twapAt = Date.now(); renderTicker(); renderDecision(); }
+    if (twap && (btcPrice(twap.livePrice) || btcPrice(twap.strike))) {
+      if (!btcPrice(twap.livePrice)) twap.livePrice = null;
+      twap.liveStale = true;
+      state.twap = twap;
+      state.twapAt = 0;
+      if (btcPrice(twap.livePrice)) state.lastLive = btcPrice(twap.livePrice);
+      renderTicker();
+      renderDecision();
+    }
     const paper = recall('paper');
     if (paper) { state.paper = paper; renderPaper(); }
     const futures = recall('futures');

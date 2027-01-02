@@ -62,7 +62,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
         self.assertEqual(data["app"], "5TC")
-        self.assertEqual(data["version"], "2.5.1")
+        self.assertEqual(data["version"], "2.5.2")
 
     def test_visit_and_comment_persistence(self):
         status, _, _ = self.request("POST", "/api/visit", {"path": "/"})
