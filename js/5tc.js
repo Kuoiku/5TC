@@ -622,6 +622,19 @@
         $('signalSubtitle').textContent = 'SIN DECISIÓN BLOQUEADA';
       }
     }
+    const earlyTag = earlyLockTag(reading);
+    if ($('signalEarly')) {
+      $('signalEarly').hidden = !earlyTag;
+      $('signalEarly').textContent = earlyTag;
+    }
+  }
+  function lockClock(second) {
+    const value = Math.max(0, Math.trunc(Number(second)));
+    return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
+  }
+  function earlyLockTag(reading) {
+    if (!reading || !reading.early || (reading.action !== 'UP' && reading.action !== 'DOWN') || reading.lockSecond == null) return '';
+    return 'anticipada · ' + lockClock(reading.lockSecond);
   }
   function paintSignal(result) {
     const score = result.score;
@@ -869,6 +882,11 @@
       $('decisionConfidence').hidden = !showConfidence;
       $('decisionConfidence').textContent = showConfidence ? (reading.confidence * 100).toFixed(1) + '%' : '';
     }
+    if ($('decisionEarly')) {
+      const earlyTag = earlyLockTag(reading);
+      $('decisionEarly').hidden = !earlyTag;
+      $('decisionEarly').textContent = earlyTag;
+    }
     if ($('decisionLock')) {
       $('decisionLock').textContent = action === 'WAIT'
         ? 'WAIT'
@@ -990,8 +1008,11 @@
         const side = item.decision === 'UP' || item.decision === 'DOWN' ? item.decision : 'ABSTENERSE';
         const confValue = Number(item.confidence);
         const conf = (side === 'UP' || side === 'DOWN') && Number.isFinite(confValue) ? ' · confianza ' + (confValue * 100).toFixed(1) + '%' : '';
+        const elapsed = Number(item.elapsed);
+        const early = item.earlyLock === true || (Number.isFinite(elapsed) && elapsed < 180 && (side === 'UP' || side === 'DOWN'));
+        const earlyText = early && Number.isFinite(elapsed) ? ' · anticipada · ' + lockClock(elapsed) : '';
         return '<div class="history-item"><b>' + escapeHTML(side) + '</b> · ' + escapeHTML(item.outcome || 'sin dato')
-          + conf + ' · ' + escapeHTML(when)
+          + conf + earlyText + ' · ' + escapeHTML(when)
           + '<br>Price to beat ' + btcText(item.priceToBeat, 2)
           + ' · precio al decidir ' + btcText(item.livePrice, 2)
           + ' · final ' + btcText(item.finalPrice, 2)

@@ -1,5 +1,11 @@
 # 5TC — CHANGELOG
 
+## v2.6 — 2027-01-02
+
+- Si el lado es muy claro antes de 3:00, la decisión se bloquea en ese segundo, con su confianza, y la caja marca anticipada. Si no, se bloquea a los 3:00 como antes y ya no cambia.
+- El historial, el post-mortem y el papel guardan si el bloqueo fue anticipado y en qué segundo. El acierto anticipado y el del minuto 3 se cuentan por separado.
+- En el holdout TWAP, 235 de 1289 ventanas se bloquearon antes de 3:00. Acertaron 233, 99,1% (Wilson 95%: 96,9%–99,8%). El segundo medio fue 155. El P&L medio tras $0.01, con el último trade como precio porque el ask histórico no está guardado, fue −0,006. Las 1054 que esperaron al minuto 3 acertaron 76,1% y su P&L medio fue −0,011.
+
 ## v2.5.3 — 2027-01-02
 
 - La palabra grande y la insignia de Lectura Binance siguen la decisión pública: WAIT antes del minuto 3, el UP o DOWN bloqueado con su confianza, y WAIT al cerrar. El score y los factores quedan debajo como contexto técnico.

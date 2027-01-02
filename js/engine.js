@@ -389,16 +389,19 @@
   function windowReading(nowMs, board) {
     const start = windowStartSec(nowMs);
     if (!board || Number(board.windowStart) !== start) {
-      return {action: 'WAIT', confidence: null, current: false};
+      return {action: 'WAIT', confidence: null, current: false, early: false, lockSecond: null};
     }
     const elapsed = Math.floor(nowMs / 1000) - start;
-    if (elapsed < 180) return {action: 'WAIT', confidence: null, current: true};
     const locked = !!board.locked;
-    if (locked && (board.decision === 'UP' || board.decision === 'DOWN')) {
+    if (locked && (board.decision === 'UP' || board.decision === 'DOWN') && elapsed < 300) {
       const confidence = Number(board.confidence);
-      return {action: board.decision, confidence: Number.isFinite(confidence) ? confidence : null, current: true};
+      const lockSecond = Number(board.decisionElapsed);
+      const knownSecond = Number.isFinite(lockSecond) ? lockSecond : null;
+      const early = board.earlyLock === true || (knownSecond != null && knownSecond < 180);
+      return {action: board.decision, confidence: Number.isFinite(confidence) ? confidence : null, current: true, early, lockSecond: knownSecond};
     }
-    return {action: 'sin dato', confidence: null, current: true};
+    if (elapsed < 180) return {action: 'WAIT', confidence: null, current: true, early: false, lockSecond: null};
+    return {action: 'sin dato', confidence: null, current: true, early: false, lockSecond: null};
   }
 
   function windowMovePct(live, beat) {

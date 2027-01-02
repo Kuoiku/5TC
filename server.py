@@ -71,7 +71,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "2.5.3"
+APP_VERSION = "2.6"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -210,6 +210,7 @@ def initialize_db() -> None:
             ("live_price", "REAL"),
             ("features", "TEXT"),
             ("shadow_side", "TEXT"),
+            ("early_lock", "INTEGER NOT NULL DEFAULT 0"),
         ):
             present = {row[1] for row in con.execute("PRAGMA table_info(window_log)")}
             if column not in present:
@@ -1384,31 +1385,35 @@ def record_paper_window() -> None:
                     ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                     (start, float(elapsed), utc_iso(), barrier.get("livePrice"), barrier.get("priceToBeat"), p_learned, p_market, ask_up, ask_down, side_now, shadow_now),
                 )
-            if not already_locked and decide.should_lock(elapsed, chosen, True) and picked_side:
-                side = picked_side
-                confidence = picked_confidence
+            lock_side, lock_confidence, early_lock = decide.next_lock(
+                elapsed, already_locked, barrier.get("pUp"), barrier.get("livePrice"), barrier.get("priceToBeat"),
+                barrier.get("sigma1m"), p_market, picked_side, picked_confidence,
+            )
+            if lock_side:
+                side = lock_side
+                confidence = lock_confidence
                 shadow = shadow_now
                 if row:
                     con.execute(
                         """UPDATE window_log SET locked=1, decision=?, candidate=?, decision_elapsed=?, confidence=?,
                            live_price=?, features=?, shadow_side=?, p_up=?, ask_up=?, ask_down=?, spot=?,
-                           price_to_beat=COALESCE(price_to_beat, ?)
+                           price_to_beat=COALESCE(price_to_beat, ?), early_lock=?
                            WHERE window_start=? AND (locked=0 OR decision NOT IN ('UP','DOWN'))""",
-                        (side, side, float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats), shadow, p_learned, ask_up, ask_down, barrier.get("livePrice"), barrier.get("priceToBeat"), start),
+                        (side, side, float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats), shadow, p_learned, ask_up, ask_down, barrier.get("livePrice"), barrier.get("priceToBeat"), 1 if early_lock else 0, start),
                     )
                 else:
                     con.execute(
                         """INSERT OR IGNORE INTO window_log(
                             window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down,
                             candidate, decision, bid_up, bid_down, price_to_beat, spread_up,
-                            locked, decision_elapsed, confidence, live_price, features, shadow_side
-                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)""",
+                            locked, decision_elapsed, confidence, live_price, features, shadow_side, early_lock
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)""",
                         (
                             start, utc_iso(), barrier.get("strike"), barrier.get("source") or "polymarket",
                             barrier.get("livePrice"), p_learned, ask_up, ask_down, side, side,
                             bid_up, bid_down, barrier.get("priceToBeat"), spread_up,
                             float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats),
-                            shadow,
+                            shadow, 1 if early_lock else 0,
                         ),
                     )
             pending = con.execute(
@@ -1615,7 +1620,7 @@ def paper_rows() -> list[sqlite3.Row]:
         return con.execute(
             """SELECT window_start, recorded_at, strike, strike_source, spot, p_up, ask_up, ask_down, bid_up, bid_down,
                       spread_up, candidate, decision, outcome, resolved_at, resolution_source, price_to_beat, final_price,
-                      locked, decision_elapsed, confidence, live_price, shadow_side
+                      locked, decision_elapsed, confidence, live_price, shadow_side, early_lock
                FROM window_log WHERE COALESCE(missed, 0)=0 ORDER BY window_start DESC"""
         ).fetchall()
 
@@ -1630,6 +1635,10 @@ def paper_summary() -> dict[str, Any]:
     paper_pnl = 0.0
     bets = 0
     spread_paid = 0.0
+    early_hits = 0
+    early_n = 0
+    minute_hits = 0
+    minute_n = 0
     buckets: dict[str, dict[str, float]] = {}
     for row in resolved:
         outcome_up = 1.0 if row["outcome"] == "UP" else 0.0
@@ -1637,6 +1646,13 @@ def paper_summary() -> dict[str, Any]:
             n += 1
             if row["decision"] == row["outcome"]:
                 hits += 1
+            early = row["decision_elapsed"] is not None and float(row["decision_elapsed"]) < decide.DEADLINE_S
+            if early:
+                early_n += 1
+                early_hits += int(row["decision"] == row["outcome"])
+            else:
+                minute_n += 1
+                minute_hits += int(row["decision"] == row["outcome"])
         if row["p_up"] is not None:
             p_up = float(row["p_up"])
             brier_sum += (p_up - outcome_up) ** 2
@@ -1677,6 +1693,10 @@ def paper_summary() -> dict[str, Any]:
         "directionHits": hits,
         "directionN": n,
         "hitRate": (hits / n) if n else None,
+        "earlyHits": early_hits,
+        "earlyN": early_n,
+        "minuteHits": minute_hits,
+        "minuteN": minute_n,
         "brier": (brier_sum / brier_n) if brier_n else None,
         "paperBets": bets,
         "paperPnlPerShare": paper_pnl if bets else None,
@@ -1684,7 +1704,7 @@ def paper_summary() -> dict[str, Any]:
         "calibration": calibration,
         "calibrated": False,
         "csv": "/api/paper.csv",
-        "note": "Una decisión bloqueada por ventana, tomada como máximo a los 3:00. El P&L usa solo esa decisión y el ask de ese momento, más la comisión taker. No autoriza dinero real.",
+        "note": "Una decisión bloqueada por ventana. Si el lado es muy claro, puede bloquearse antes de 3:00; si no, se bloquea a los 3:00. El P&L usa solo esa decisión y el ask de ese momento, más la comisión de $0.01. No autoriza dinero real.",
         "lastCronAt": None,
         "cronRuns": 0,
         "model": model_summary(),
@@ -1703,7 +1723,7 @@ def paper_csv() -> str:
     header = [
         "window_start", "recorded_at", "strike", "strike_source", "price_to_beat", "final_price", "spot", "p_up",
         "bid_up", "ask_up", "bid_down", "ask_down", "spread_up", "candidate", "decision", "outcome",
-        "resolution_source", "resolved_at", "locked", "decision_elapsed", "confidence", "live_price", "shadow_side",
+        "resolution_source", "resolved_at", "locked", "decision_elapsed", "confidence", "live_price", "shadow_side", "early_lock",
     ]
     lines = [",".join(header)]
     for row in reversed(rows):
@@ -1747,6 +1767,10 @@ def paper_stats() -> dict[str, Any]:
         "hitRate": summary["hitRate"],
         "directionHits": summary["directionHits"],
         "directionN": summary["directionN"],
+        "earlyHits": summary["earlyHits"],
+        "earlyN": summary["earlyN"],
+        "minuteHits": summary["minuteHits"],
+        "minuteN": summary["minuteN"],
         "brier": summary["brier"],
         "calibration": summary["calibration"],
         "paperPnlPerShare": summary["paperPnlPerShare"],
@@ -1946,7 +1970,7 @@ def decision_board() -> dict[str, Any]:
     try:
         with database() as con:
             current = con.execute(
-                """SELECT window_start, recorded_at, decision, locked, decision_elapsed, confidence,
+                """SELECT window_start, recorded_at, decision, locked, decision_elapsed, confidence, early_lock,
                           price_to_beat, live_price, spot, strike, ask_up, ask_down, p_up, outcome, final_price
                    FROM window_log WHERE window_start=?""",
                 (start,),
@@ -1970,6 +1994,7 @@ def decision_board() -> dict[str, Any]:
                 "confidence": row["confidence"],
                 "decisionAt": row["recorded_at"],
                 "elapsed": row["decision_elapsed"],
+                "earlyLock": bool(row["decision_elapsed"] is not None and row["decision_elapsed"] < decide.DEADLINE_S),
                 "priceToBeat": row["price_to_beat"] if row["price_to_beat"] is not None else row["strike"],
                 "livePrice": row["live_price"] if row["live_price"] is not None else row["spot"],
                 "finalPrice": row["final_price"],
@@ -2006,6 +2031,8 @@ def decision_board() -> dict[str, Any]:
         "locked": locked,
         "decision": reading,
         "decisionAt": None if not current else current["recorded_at"],
+        "decisionElapsed": None if not current else current["decision_elapsed"],
+        "earlyLock": bool(current and current["decision_elapsed"] is not None and current["decision_elapsed"] < decide.DEADLINE_S and locked),
         "confidence": confidence,
         "priceToBeat": None if not current else (current["price_to_beat"] if current["price_to_beat"] is not None else current["strike"]),
         "livePrice": None if not current else (current["live_price"] if current["live_price"] is not None else current["spot"]),

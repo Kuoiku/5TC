@@ -22,7 +22,8 @@ void main() {
       expect(shouldLock(179, 180, true), row['shouldLock179']);
       expect(shouldLock(180, 180, true), row['shouldLock180']);
       expect(readingNow(elapsed: 300, locked: true, decision: 'UP'), 'WAIT');
-      expect(readingNow(elapsed: 179, locked: true, decision: 'UP'), 'WAIT');
+      expect(readingNow(elapsed: 179, locked: true, decision: 'UP'), 'UP');
+      expect(readingNow(elapsed: 179, locked: false, decision: 'WAIT'), 'WAIT');
       expect(readingNow(elapsed: 180, locked: true, decision: 'UP'), 'UP');
       expect(readingNow(elapsed: 180, locked: true, decision: 'DOWN'), 'DOWN');
       expect(publicModelDecision(pLearned: p, pMarket: row['market'], live: 101, beat: 100).side, p >= 0.5 ? 'UP' : 'DOWN');
@@ -33,6 +34,16 @@ void main() {
     final high = publicModelDecision(pLearned: 0.4987204096589918, pMarket: 0.998, pPhysics: 0.989, live: 47207.73, beat: 47164.31);
     expect(high.side, 'UP');
     expect(high.confidence, closeTo(0.989, 1e-12));
+  });
+
+  test('early lock fires only when the side is obvious and never relocks', () {
+    final obvious = earlyDecision(elapsed: 90, pUp: 0.0013, live: 46684.69, beat: 46849.69, sigma: 20, pMarket: 0.02);
+    expect(obvious.side, 'DOWN');
+    expect(obvious.confidence, greaterThanOrEqualTo(0.99));
+    expect(earlyDecision(elapsed: 90, pUp: 0.42, live: 46840, beat: 46849.69, sigma: 34.7, pMarket: 0.48).side, isNull);
+    final held = nextLock(elapsed: 150, alreadyLocked: true, pUp: 0.8, live: 46930, beat: 46849.69, sigma: 34.7, pMarket: 0.9, fallbackSide: 'UP', fallbackConfidence: 0.8);
+    expect(held.side, isNull);
+    expect(held.early, isFalse);
   });
 
   test('fee is one cent per dollar contract', () {

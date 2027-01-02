@@ -1,0 +1,33 @@
+{
+  "rule": {
+    "fromSecond": 60,
+    "buckets": [
+      {"elapsed": "60-89", "minConfidence": 0.995, "minAbsZ": 3.5, "minMarket": 0.98},
+      {"elapsed": "90-119", "minConfidence": 0.99, "minAbsZ": 3.0, "minMarket": 0.97},
+      {"elapsed": "120-149", "minConfidence": 0.98, "minAbsZ": 2.5, "minMarket": 0.97},
+      {"elapsed": "150-179", "minConfidence": 0.97, "minAbsZ": 2.0, "minMarket": 0.97}
+    ],
+    "side": "modelo, solo si el favorito del mercado coincide y el precio está del mismo lado del price to beat",
+    "selectedOn": "train+validation",
+    "holdoutUsedForSelection": false
+  },
+  "windows": 8589,
+  "holdout": {
+    "n": 1289,
+    "earlyN": 235,
+    "earlyRate": 0.18231186966640806,
+    "earlyHits": 233,
+    "earlyHitRate": 0.9914893617021276,
+    "earlyWilson": [0.9695, 0.9977],
+    "earlyAvgSecond": 154.5191489361702,
+    "earlyPnlMean": -0.005514540898723389,
+    "earlyPnlN": 235,
+    "minuteN": 1054,
+    "minuteHitRate": 0.7609108159392789,
+    "minuteWilson": [0.7342, 0.7857],
+    "minutePnlMean": -0.010944671088994311,
+    "minutePnlN": 1054,
+    "price": "último trade verificado en o antes del bloqueo; el ask histórico no está guardado",
+    "fee": 0.01
+  }
+}

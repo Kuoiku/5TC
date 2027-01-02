@@ -112,6 +112,26 @@ class DecideTests(unittest.TestCase):
         self.assertIn("fisica-menos-mercado", report["misleading"])
         self.assertEqual(decide.locked_pnl("ABSTENERSE", "UP", 0.5, 0.5, learn.fee_cost), 0.0)
 
+    def test_early_lock_fires_on_the_obvious_gap_and_not_on_a_close_price(self):
+        beat = 46849.69
+        live = 46684.69
+        sigma = 34.7
+        p_up = __import__("server").prob_up(live, beat, sigma, 300 - 90, live)
+        side, confidence = decide.early_decision(90, p_up, live, beat, sigma, 0.02)
+        self.assertEqual(side, "DOWN")
+        self.assertGreaterEqual(confidence, 0.99)
+        close_p = __import__("server").prob_up(46840.0, beat, sigma, 300 - 90, 46840.0)
+        close_side, close_confidence = decide.early_decision(90, close_p, 46840.0, beat, sigma, 0.48)
+        self.assertIsNone(close_side)
+        self.assertIsNone(close_confidence)
+        kept = decide.next_lock(120, True, 0.999, live, beat, sigma, 0.01, "DOWN", 0.999)
+        self.assertEqual(kept, (None, None, False))
+        first = decide.next_lock(90, False, p_up, live, beat, sigma, 0.02, "DOWN", confidence)
+        self.assertEqual(first[0], "DOWN")
+        self.assertTrue(first[2])
+        later = decide.next_lock(150, True, 0.2, beat + 80, beat, sigma, 0.9, "UP", 0.8)
+        self.assertEqual(later, (None, None, False))
+
     def test_lessons_need_a_few_windows(self):
         rows = []
         for _ in range(4):

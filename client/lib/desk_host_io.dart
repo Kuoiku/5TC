@@ -86,7 +86,7 @@ Future<void> _api(HttpRequest request) async {
   var status = 200;
   try {
     if (path == '/api/health') {
-      body = {'ok': true, 'app': '5TC', 'version': '2.5.3', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
+      body = {'ok': true, 'app': '5TC', 'version': '2.6', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
     } else if (path == '/api/twap') {
       body = await _twap();
     } else if (path == '/api/polymarket') {
@@ -218,11 +218,14 @@ Future<Map<String, dynamic>> _paper() async {
   if (live != null) await live.backfillHistoryPrices();
   final rows = live?.resolvedRows() ?? const <Map<String, dynamic>>[];
   final scored = paperHitCounts(rows);
+  final locks = paperLockCounts(rows);
   final history = rows.reversed.take(12).map((row) => {
         'decision': row['decision'] ?? 'WAIT',
         'outcome': row['outcome'],
         'confidence': row['confidence'],
         'decisionAt': row['decisionAt'],
+        'elapsed': row['decisionElapsed'],
+        'earlyLock': row['earlyLock'] == true,
         'priceToBeat': paperPrice(row['price_to_beat']),
         'livePrice': paperPrice(row['spot']),
         'finalPrice': paperPrice(row['final_price']),
@@ -234,6 +237,10 @@ Future<Map<String, dynamic>> _paper() async {
     'targetWindows': 3000,
     'directionHits': scored.$1,
     'directionN': scored.$2,
+    'earlyHits': locks.earlyHits,
+    'earlyN': locks.earlyN,
+    'minuteHits': locks.minuteHits,
+    'minuteN': locks.minuteN,
     'brier': null,
     'paperPnlPerShare': null,
     'calibration': [],
@@ -256,6 +263,8 @@ Future<Map<String, dynamic>> _paper() async {
       'locked': locked,
       'decision': locked ? decision : 'WAIT',
       'decisionAt': locked ? DateTime.now().toUtc().toIso8601String() : null,
+      'decisionElapsed': prefs.getInt('lock-$start-elapsed'),
+      'earlyLock': locked && (prefs.getBool('lock-$start-early') ?? false),
       'confidence': prefs.getDouble('lock-$start-conf'),
       'priceToBeat': live?.desk?['priceToBeat'],
       'livePrice': live?.desk?['livePrice'],
@@ -265,7 +274,7 @@ Future<Map<String, dynamic>> _paper() async {
       'elapsed': elapsed,
       'history': history,
       'lessons': [],
-      'timing': {'commitSecond': 180, 'reason': 'No se decide antes de 180 s.'},
+      'timing': {'commitSecond': 180, 'reason': 'Se bloquea a los 180 s, o antes si el lado es muy claro.'},
     },
   };
 }

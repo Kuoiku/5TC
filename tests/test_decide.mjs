@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chooseTiming, commitSecond, pagePrice, postmortem, pricesMatch, publicModelDecision, shouldLock } from "../lib/decide.mjs";
+import { chooseTiming, commitSecond, earlyDecision, nextLock, pagePrice, postmortem, pricesMatch, publicModelDecision, shouldLock } from "../lib/decide.mjs";
 
 assert.equal(pagePrice(49173.65749705389), "$49,173.66");
 assert.equal(pagePrice(49188.303121852405), "$49,188.30");
@@ -63,4 +63,14 @@ const report = postmortem({
   pnl: -0.56,
 });
 assert.equal(report.verdict, "loss");
+
+const obvious = earlyDecision(90, 0.0013, 46684.69, 46849.69, 34.7, 0.02);
+assert.equal(obvious.side, "DOWN");
+assert.ok(obvious.confidence >= 0.99);
+assert.equal(earlyDecision(90, 0.42, 46840, 46849.69, 34.7, 0.48).side, null);
+assert.deepEqual(nextLock(120, true, 0.001, 46684.69, 46849.69, 34.7, 0.01, "DOWN", 0.999), { side: null, confidence: null, early: false });
+const first = nextLock(90, false, 0.0013, 46684.69, 46849.69, 34.7, 0.02, "DOWN", 0.9987);
+assert.equal(first.side, "DOWN");
+assert.equal(first.early, true);
+assert.deepEqual(nextLock(150, true, 0.8, 46930, 46849.69, 34.7, 0.9, "UP", 0.8), { side: null, confidence: null, early: false });
 console.log("decide tests ok");

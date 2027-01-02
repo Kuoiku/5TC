@@ -161,11 +161,23 @@ class LiveDesk {
       observedN: recent.length,
     );
     final picked = publicModelDecision(pLearned: modelOk ? p : null, pMarket: market, pPhysics: pPhysics, live: live, beat: beat);
-    if (!locked && shouldLock(elapsed.toDouble(), 180, true) && picked.side != null) {
-      decision = picked.side!;
-      confidence = picked.confidence;
+    final choice = nextLock(
+      elapsed: elapsed,
+      alreadyLocked: locked,
+      pUp: pPhysics,
+      live: live,
+      beat: beat,
+      sigma: _sigma(),
+      pMarket: market,
+      fallbackSide: picked.side,
+      fallbackConfidence: picked.confidence,
+    );
+    if (!locked && choice.side != null) {
+      decision = choice.side!;
+      confidence = choice.confidence;
       locked = true;
       await prefs.setBool(key, true);
+      await prefs.setBool('$key-early', choice.early);
       await prefs.setString('$key-side', decision);
       if (confidence != null) await prefs.setDouble('$key-conf', confidence);
       await prefs.setString('$key-shadow', shadow);
@@ -256,7 +268,11 @@ class LiveDesk {
       'decision': prefs.getString('$key-side') ?? 'WAIT',
       'confidence': prefs.getDouble('$key-conf'),
       'decisionAt': DateTime.fromMillisecondsSinceEpoch((previous + (prefs.getInt('$key-elapsed') ?? 180)) * 1000, isUtc: true).toIso8601String(),
-      'why': 'Post-mortem ${report['verdict']}. Resultado $outcome.',
+      'decisionElapsed': prefs.getInt('$key-elapsed'),
+      'earlyLock': prefs.getBool('$key-early') ?? false,
+      'why': (prefs.getBool('$key-early') ?? false)
+          ? 'Post-mortem ${report['verdict']}. Resultado $outcome. Bloqueo anticipado a ${_clock(prefs.getInt('$key-elapsed'))}.'
+          : 'Post-mortem ${report['verdict']}. Resultado $outcome. Bloqueo en el minuto 3.',
       'windowStart': previous,
       'price_to_beat': beat,
       'spot': liveAtDecision,
@@ -364,6 +380,13 @@ class LiveDesk {
     final mean = values.reduce((a, b) => a + b) / values.length;
     final variance = values.map((v) => (v - mean) * (v - mean)).reduce((a, b) => a + b) / (values.length - 1);
     return sqrt(variance);
+  }
+
+  String _clock(int? second) {
+    final value = second ?? 180;
+    final minute = value ~/ 60;
+    final rest = (value % 60).toString().padLeft(2, '0');
+    return '$minute:$rest';
   }
 
   int _align(int step) {

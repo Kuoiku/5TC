@@ -55,6 +55,91 @@ def should_lock(elapsed: float, chosen: int, ready: bool) -> bool:
     return DEADLINE_S <= elapsed < WINDOW_S
 
 
+# Holdout TWAP: bloqueo anticipado solo si el lado es muy claro. Umbrales por tramo.
+# (desde, hasta, probabilidad mínima del lado, |z| mínimo, precio mínimo del favorito)
+EARLY_BUCKETS = (
+    (60, 90, 0.995, 3.5, 0.98),
+    (90, 120, 0.99, 3.0, 0.97),
+    (120, 150, 0.98, 2.5, 0.97),
+    (150, 180, 0.97, 2.0, 0.97),
+)
+
+
+def model_sd(sigma: float, secs_left: float) -> float | None:
+    """Misma desviación que prob_up, en dólares."""
+    if sigma is None or secs_left is None or sigma < 0 or secs_left < 0 or secs_left > WINDOW_S:
+        return None
+    scale = 0.94 * sigma / math.sqrt(60)
+    if secs_left >= 60:
+        return scale * math.sqrt(max(0.0, secs_left - 40))
+    return scale * math.sqrt(secs_left ** 3 / 10800)
+
+
+def early_decision(
+    elapsed: Any,
+    p_up: Any,
+    live: Any,
+    beat: Any,
+    sigma: Any,
+    p_market: Any,
+) -> tuple[str | None, float | None]:
+    """UP o DOWN antes de 180 s solo si modelo, distancia y mercado coinciden con un listón alto.
+
+    Si falta un dato, no hay bloqueo anticipado. El lado es el del modelo.
+    """
+    elapsed_n = _finite(elapsed)
+    p_up_n = _finite(p_up)
+    live_n = _finite(live)
+    beat_n = _finite(beat)
+    sigma_n = _finite(sigma)
+    market_n = _finite(p_market)
+    if None in (elapsed_n, p_up_n, live_n, beat_n, sigma_n, market_n):
+        return None, None
+    if elapsed_n < 60 or elapsed_n >= DEADLINE_S or live_n <= 0 or beat_n <= 0:
+        return None, None
+    bucket = next((item for item in EARLY_BUCKETS if item[0] <= elapsed_n < item[1]), None)
+    if bucket is None:
+        return None, None
+    _, _, p_min, z_min, m_min = bucket
+    side = "UP" if p_up_n >= 0.5 else "DOWN"
+    confidence = confidence_of(p_up_n, side)
+    market_side = "UP" if market_n >= 0.5 else "DOWN"
+    market_conf = market_n if market_side == "UP" else 1 - market_n
+    if confidence is None or confidence < p_min or market_side != side or market_conf < m_min:
+        return None, None
+    if (live_n >= beat_n) != (side == "UP"):
+        return None, None
+    sd = model_sd(sigma_n, WINDOW_S - elapsed_n)
+    if sd is None or sd <= 0:
+        return None, None
+    if abs(live_n - beat_n) / sd < z_min:
+        return None, None
+    return side, confidence
+
+
+def next_lock(
+    elapsed: Any,
+    already_locked: bool,
+    p_up: Any,
+    live: Any,
+    beat: Any,
+    sigma: Any,
+    p_market: Any,
+    fallback_side: str | None = None,
+    fallback_confidence: float | None = None,
+) -> tuple[str | None, float | None, bool]:
+    """Primer bloqueo de la ventana. Si ya está bloqueada, no cambia."""
+    if already_locked:
+        return None, None, False
+    side, confidence = early_decision(elapsed, p_up, live, beat, sigma, p_market)
+    if side:
+        return side, confidence, True
+    elapsed_n = _finite(elapsed)
+    if elapsed_n is not None and should_lock(elapsed_n, DEADLINE_S, True) and fallback_side in ("UP", "DOWN"):
+        return fallback_side, fallback_confidence, False
+    return None, None, False
+
+
 def _finite(value: Any) -> float | None:
     try:
         number = float(value)
@@ -261,6 +346,12 @@ def postmortem(
     driver_text = ", ".join(
         f"{row['name']} {row['contribution']:+.3f}" for row in drivers
     )
+    if isinstance(elapsed, (int, float)) and elapsed < DEADLINE_S:
+        minute = int(elapsed) // 60
+        second = int(elapsed) % 60
+        why += f" Bloqueo anticipado a {minute}:{second:02d}."
+    elif isinstance(elapsed, (int, float)):
+        why += " Bloqueo en el minuto 3."
     return {
         "side": side,
         "outcome": outcome,
@@ -271,6 +362,7 @@ def postmortem(
         "pMarket": p_market,
         "decisionAt": decision_at,
         "elapsed": elapsed,
+        "earlyLock": bool(elapsed is not None and elapsed < DEADLINE_S),
         "priceToBeat": price_to_beat,
         "livePrice": live_price,
         "finalPrice": final_price,

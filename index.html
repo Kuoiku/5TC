@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/5tc.css?v=2.5.3">
+  <link rel="stylesheet" href="/css/5tc.css?v=2.6">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
@@ -21,7 +21,7 @@
         <div class="panel-kicker">5TC · UNA VEZ EN ESTE APARATO</div>
         <h2>Política y privacidad</h2>
         <p>5TC es una mesa de lectura. No envía órdenes, no pide wallet, no conecta una wallet y no mueve dinero. No guarda claves de trading.</p>
-        <p>Desde el minuto 3, la decisión UP o DOWN es la lectura del modelo, con su confianza. No es una ventaja demostrada, ni una recomendación de inversión, ni una probabilidad garantizada. Nada de esta pantalla es una recomendación de compra.</p>
+        <p>La decisión UP o DOWN es la lectura del modelo, con su confianza. Se bloquea a los 3:00, o antes si el lado es muy claro. No es una ventaja demostrada, ni una recomendación de inversión, ni una probabilidad garantizada. Nada de esta pantalla es una recomendación de compra.</p>
         <p>El precio de resolución es el TWAP Chainlink de 60 segundos. Esta versión usa el historial público que publica Polymarket, porque el stream directo de Chainlink pide credenciales de pago. El gráfico, el spot, el flujo y el libro de Binance no son el precio Chainlink de resolución ni el precio ejecutable de Polymarket. Comprar un contrato sería cruzar el ask. El spot de Binance puede diferir.</p>
         <p>La lectura técnica de Binance es un sesgo heurístico, no una probabilidad y no una orden. Funding, open interest y Fear &amp; Greed no votan. Un RSI alto o bajo no es una orden de reversión. Fear &amp; Greed es un dato diario y no es una señal de 5 minutos. Mark e index son del perpetuo: no son Chainlink ni el spot. Los titulares de GDELT son externos y no se verifican uno a uno.</p>
         <p>El holdout del modelo reentrenado no demostró ventaja frente al mercado después de comisión. La decisión pública es la lectura del modelo, no una ventaja demostrada. Un precio, un indicador o una noticia pueden fallar. Cuando no hay ningún dato para decidir, la casilla dice sin dato y no se inventa el número.</p>
@@ -107,8 +107,8 @@
               <div><span>COSTE AL ASK</span><b id="polyCost">sin dato</b></div>
             </div>
             <div class="decision-box">
-              <div class="decision-head"><span>DECISIÓN</span><b id="decisionAction" class="decision-action abstain">WAIT</b><span class="decision-confidence" id="decisionConfidence" hidden></span></div>
-              <p id="decisionLock">Antes de 3:00 la lectura es WAIT. Desde 3:00 se bloquea UP o DOWN, con su confianza, y ya no cambia.</p>
+              <div class="decision-head"><span>DECISIÓN</span><b id="decisionAction" class="decision-action abstain">WAIT</b><span class="decision-confidence" id="decisionConfidence" hidden></span><span class="decision-early" id="decisionEarly" hidden></span></div>
+              <p id="decisionLock">Antes de 3:00 la lectura es WAIT, salvo un bloqueo anticipado cuando el lado es muy claro. Si no, a los 3:00 se bloquea UP o DOWN, con su confianza, y ya no cambia.</p>
               <p id="decisionEv">EV no calculable: el score no es una probabilidad.</p>
               <ul id="decisionReasons"></ul>
               <div class="fee-line" id="polyFee">comisión no informada</div>
@@ -143,6 +143,7 @@
             <div class="signal-core wait" id="signalCore">
               <div class="signal-word" id="signalWord">WAIT</div>
               <div class="signal-sub" id="signalSubtitle">ANTES DE 3:00</div>
+              <div class="signal-early" id="signalEarly" hidden></div>
               <div class="signal-score"><span>CONTEXTO TÉCNICO</span><b id="signalScore">sin dato / 100</b></div>
               <div class="score-track"><span id="scoreFill"></span></div>
             </div>
@@ -264,7 +265,7 @@
 
         <div class="learn-pane" data-pane="tecnico">
           <details class="panel learn-card" open><summary>Lectura técnica Binance</summary>
-            <p><b>Qué es.</b> El bloque LECTURA BINANCE muestra arriba la decisión pública del modelo: WAIT antes del minuto 3, luego el UP o DOWN bloqueado con la misma confianza que la caja DECISIÓN, y WAIT otra vez al cerrar la ventana. El score y la lista de factores quedan debajo como contexto técnico. No son la decisión y no son una probabilidad.</p>
+            <p><b>Qué es.</b> El bloque LECTURA BINANCE muestra arriba la decisión pública del modelo: WAIT antes del bloqueo, luego el UP o DOWN bloqueado con la misma confianza que la caja DECISIÓN, y WAIT otra vez al cerrar la ventana. Si el bloqueo fue anticipado, aparece anticipada y el minuto. El score y la lista de factores quedan debajo como contexto técnico. No son la decisión y no son una probabilidad.</p>
             <p><b>De dónde sale.</b> La palabra grande y la insignia salen de la lectura bloqueada del modelo. El score sale de velas cerradas de Binance. Funding, open interest y Fear &amp; Greed no votan en ese score.</p>
             <p><b>Cómo se lee.</b> El color y la palabra grande siguen la decisión. El número de contexto resume tendencia, momentum y volumen. La lista de factores muestra qué empujó ese score. Si faltan velas, el contexto queda sin dato y la decisión sigue siendo la del modelo.</p>
             <p><b>Ejemplo.</b> A los 3:10 la caja dice DOWN y confianza 57.0%. Debajo, el contexto técnico puede marcar −57/100. Ese score describe el spot. La decisión de la ventana es DOWN.</p>
@@ -347,11 +348,11 @@
         </div>
 
         <div class="learn-pane" data-pane="decision">
-          <details class="panel learn-card" open><summary>Decisión UP, DOWN o WAIT, confianza y bloqueo del minuto 3</summary>
-            <p><b>Qué es.</b> Hay una sola decisión por ventana. Antes del minuto 3 la lectura es WAIT y no muestra confianza. Desde los 3:00 la caja muestra UP o DOWN, el lado del modelo, con la confianza al lado. Esa lectura no es una ventaja demostrada.</p>
-            <p><b>De dónde sale.</b> El modelo se reentrenó solo con ventanas cuyo resultado se verificó con el TWAP. Antes de los 3:00 no se bloquea. A los 3:00 se bloquea UP o DOWN una vez y ya no cambia. Si falta un precio, se usa el mejor dato disponible. Solo si no hay ningún dato para decidir, la casilla dice sin dato. Al cerrar la ventana la lectura vuelve a WAIT en el límite de la ventana, sin esperar al siguiente sondeo. Las medidas en sombra —TWAP del minuto final, fuente de precio y horizontes de 5, 15 y 60 minutos— se guardan por dentro.</p>
-            <p><b>Cómo se lee.</b> WAIT: todavía no es el minuto 3. UP o DOWN: lado del modelo bloqueado, con la confianza al lado. sin dato: no hubo ningún dato para decidir. P(UP) experimental es la probabilidad del modelo físico.</p>
-            <p><b>Ejemplo.</b> A los 2:10 la caja dice WAIT. A los 3:00 dice UP o DOWN con la confianza y no cambia aunque el precio se mueva. Al cierre, la caja pasa a WAIT.</p>
+          <details class="panel learn-card" open><summary>Decisión UP, DOWN o WAIT, confianza y bloqueo anticipado</summary>
+            <p><b>Qué es.</b> Hay una sola decisión por ventana. Antes del bloqueo la lectura es WAIT y no muestra confianza. Cuando el lado es muy claro, puede bloquearse antes de 3:00 y la caja marca anticipada con el minuto. Si no, a los 3:00 se bloquea UP o DOWN, el lado del modelo, con la confianza al lado. Esa lectura no es una ventaja demostrada.</p>
+            <p><b>De dónde sale.</b> El modelo se reentrenó solo con ventanas cuyo resultado se verificó con el TWAP. El bloqueo anticipado pide una probabilidad muy alta, una distancia grande frente a la volatilidad y que el mercado esté del mismo lado. El listón sube cuanto antes es el segundo. Si no se cumple, se espera a los 3:00. Después del bloqueo ya no cambia. Si falta un precio, se usa el mejor dato disponible. Solo si no hay ningún dato para decidir, la casilla dice sin dato. Al cerrar la ventana la lectura vuelve a WAIT en el límite de la ventana, sin esperar al siguiente sondeo. Las medidas en sombra —TWAP del minuto final, fuente de precio y horizontes de 5, 15 y 60 minutos— se guardan por dentro.</p>
+            <p><b>Cómo se lee.</b> WAIT: todavía no hay bloqueo. UP o DOWN: lado del modelo bloqueado, con la confianza al lado. anticipada · m:ss: se bloqueó antes de 3:00, en ese minuto. sin dato: no hubo ningún dato para decidir. P(UP) experimental es la probabilidad del modelo físico.</p>
+            <p><b>Ejemplo.</b> Si a los 1:30 el TWAP está muy lejos del price to beat y el modelo y el mercado coinciden, la caja puede decir DOWN con su confianza y anticipada · 1:30. Si el precio está cerca de la barrera, a los 2:10 sigue WAIT y a los 3:00 se bloquea. Al cierre, la caja pasa a WAIT.</p>
           </details>
           <details class="panel learn-card"><summary>P(UP) experimental, barrera y razones</summary>
             <p><b>Qué es.</b> P(UP) experimental estima la probabilidad de que el TWAP termine en UP, con el precio, la barrera, la volatilidad y el tiempo que queda. Las razones listan bloqueos y la ventaja frente al ask.</p>
@@ -390,7 +391,7 @@
       </section>
 
       <footer class="footer-bar">
-        <div class="footer-brand"><b>5TC</b><span>v2.5.3</span></div>
+        <div class="footer-brand"><b>5TC</b><span>v2.6</span></div>
         <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><span class="footer-feedback"><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><span id="windowCountBadge" class="window-count" title="Ventanas recolectadas">sin dato</span></span><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
       </footer>
     </main>
@@ -445,9 +446,9 @@
     </section>
   </div>
 
-  <script src="/js/indicators.js?v=2.5.3"></script>
-  <script src="/js/engine.js?v=2.5.3"></script>
-  <script src="/js/5tc.js?v=2.5.3"></script>
+  <script src="/js/indicators.js?v=2.6"></script>
+  <script src="/js/engine.js?v=2.6"></script>
+  <script src="/js/5tc.js?v=2.6"></script>
   <script>
     (function () {
       try {

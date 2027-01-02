@@ -16,6 +16,18 @@ void main() {
     expect(scored.$2, 2);
   });
 
+  test('early locks and minute-3 locks stay in separate counts', () {
+    final scored = paperLockCounts([
+      {'decision': 'DOWN', 'outcome': 'DOWN', 'decisionElapsed': 94, 'earlyLock': true},
+      {'decision': 'UP', 'outcome': 'DOWN', 'decisionElapsed': 180, 'earlyLock': false},
+      {'decision': 'WAIT', 'outcome': 'UP', 'decisionElapsed': 180},
+    ]);
+    expect(scored.earlyHits, 1);
+    expect(scored.earlyN, 1);
+    expect(scored.minuteHits, 0);
+    expect(scored.minuteN, 1);
+  });
+
   test('missing paper prices stay empty', () {
     expect(paperPrice(null), isNull);
     expect(paperPrice(0), isNull);
