@@ -264,9 +264,19 @@ Future<Map<String, dynamic>> _paper() async {
         'finalPrice': paperPrice(row['final_price']),
         'why': row['why'] ?? 'Post-mortem ${row['verdict'] ?? 'sin dato'}.',
       }).toList();
+  const windowsBase = 8589;
+  const trainedThrough = 1798819200;
+  final windowsSince = rows.where((row) {
+    final start = row['windowStart'] ?? row['window_start'];
+    final outcome = row['outcome'];
+    return start is num && start.toInt() > trainedThrough && (outcome == 'UP' || outcome == 'DOWN');
+  }).length;
   return {
     'recorded': rows.length,
     'resolved': rows.length,
+    'windowsBase': windowsBase,
+    'windowsSince': windowsSince,
+    'windowsTotal': windowsBase + windowsSince,
     'targetWindows': 3000,
     'directionHits': scored.$1,
     'directionN': scored.$2,

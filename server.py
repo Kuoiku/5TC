@@ -1649,6 +1649,31 @@ def _bucket_label(p_up: float) -> str:
     return f"{edge * 10}-{edge * 10 + 10}%"
 
 
+WINDOWS_BASE = 8589
+TRAINED_THROUGH = 1798819200
+
+
+def windows_since_base() -> int:
+    """Closed windows saved locally after the 8,589-window training base."""
+    meta = pretrained_meta()
+    through = int(meta.get("trainedThrough") or TRAINED_THROUGH)
+    with database() as con:
+        row = con.execute(
+            """SELECT COUNT(*) FROM window_log
+               WHERE COALESCE(missed, 0)=0
+                 AND window_start > ?
+                 AND outcome IN ('UP', 'DOWN')""",
+            (through,),
+        ).fetchone()
+    return int(row[0] if row else 0)
+
+
+def windows_total() -> int:
+    meta = pretrained_meta()
+    base = int(meta.get("windowsUsed") or meta.get("windowsLearned") or WINDOWS_BASE)
+    return base + windows_since_base()
+
+
 def paper_rows() -> list[sqlite3.Row]:
     with database() as con:
         return con.execute(
@@ -1722,6 +1747,9 @@ def paper_summary() -> dict[str, Any]:
         "windows": [dict(r) for r in rows[:40]],
         "resolved": len(resolved),
         "recorded": len(rows),
+        "windowsBase": int(pretrained_meta().get("windowsUsed") or WINDOWS_BASE),
+        "windowsSince": windows_since_base(),
+        "windowsTotal": windows_total(),
         "targetWindows": target,
         "remainingToTarget": max(0, target - len(resolved)),
         "directionHits": hits,

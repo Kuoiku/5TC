@@ -50,6 +50,8 @@ class UITests(unittest.TestCase):
         self.assertIn("sin dato", script)
         self.assertIn("WAIT", script)
         self.assertIn("paintCache", script)
+        self.assertIn("windowsTotal", script)
+        self.assertIn(" ventanas", script)
         self.assertNotIn("0.05 × p", script)
 
     def test_model_stays_off_static_serving(self):

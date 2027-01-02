@@ -450,6 +450,30 @@ class ServerTests(unittest.TestCase):
             if row["outcome"] and row["decision"] in ("UP", "DOWN")
         ]))
         self.assertEqual(hits, sum(1 for row in decided if row["decision"] == row["outcome"]))
+        self.assertEqual(data["windowsBase"], 8589)
+        self.assertEqual(data["windowsSince"], server.windows_since_base())
+        self.assertEqual(data["windowsTotal"], 8589 + data["windowsSince"])
+        before = data["windowsTotal"]
+        closed = 1_798_819_500
+        opened = 1_798_819_800
+        with server.database() as con:
+            con.execute("DELETE FROM window_log WHERE window_start IN (?, ?)", (closed, opened))
+            con.execute(
+                """INSERT INTO window_log(
+                    window_start, recorded_at, strike, strike_source, decision, outcome, locked
+                ) VALUES (?,?,?,?,?,?,?)""",
+                (closed, "2027-01-02T10:00:00+00:00", 47000, "polymarket", "UP", "UP", 1),
+            )
+            con.execute(
+                """INSERT INTO window_log(
+                    window_start, recorded_at, strike, strike_source, decision, locked
+                ) VALUES (?,?,?,?,?,?)""",
+                (opened, "2027-01-02T10:05:00+00:00", 47000, "polymarket", "DOWN", 1),
+            )
+        status, again, _ = self.request("GET", "/api/paper")
+        self.assertEqual(status, 200)
+        self.assertEqual(again["windowsTotal"], before + 1)
+        self.assertGreater(again["recorded"], data["recorded"])
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 ## v2.7.1 — 2027-01-02
 
 - La pantalla principal oculta textos de fuente, el título y el slug del mercado, varias métricas del libro, el papel, parte del modelo aprendido, el historial y cuatro iconos del lateral. Esos datos, el CSV y la lógica siguen en el código.
+- El número junto a ENVIAR COMENTARIO era el recuento de ventanas guardadas en este aparato. Ahora muestra el total del modelo: 8,589 de base más cada ventana cerrada guardada después, y sube al cerrarse cada ventana.
 
 ## v2.7 — 2027-01-02
 

@@ -946,9 +946,9 @@
     if (!p) { box.textContent = 'Registro en papel: esperando al servidor.'; return; }
     const badge = $('windowCountBadge');
     if (badge) {
-      const n = Number(p.recorded);
-      badge.textContent = Number.isFinite(n) ? String(n) : 'sin dato';
-      badge.title = 'Ventanas recolectadas';
+      const n = Number(p.windowsTotal);
+      badge.textContent = Number.isFinite(n) ? n.toLocaleString('en-US') + ' ventanas' : 'sin dato';
+      badge.title = 'Base 8,589 + ventanas cerradas guardadas después';
     }
     const hit = p.directionN ? (p.directionHits / p.directionN * 100).toFixed(1) + '%' : 'sin dato';
     const brier = valid(p.brier) ? p.brier.toFixed(3) : 'sin dato';
