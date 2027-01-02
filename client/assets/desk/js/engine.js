@@ -386,6 +386,10 @@
     return nowSec - last[0] <= maxAgeSec;
   }
 
+  function minuteThreeDue(nowMs, windowStartSec) {
+    return Number(nowMs) >= (Number(windowStartSec) + 180) * 1000;
+  }
+
   function windowReading(nowMs, board) {
     const start = windowStartSec(nowMs);
     if (!board || Number(board.windowStart) !== start) {
@@ -415,6 +419,6 @@
     WEIGHTS, THRESHOLD, MIN_COVERAGE, EMA_ATR_SCALE, MOMENTUM_BARS, MOMENTUM_SCALE,
     MIN_FLOW_NOTIONAL, MIN_BOOK_DEPTH_USD, MAX_SPREAD, EXPENSIVE_ASK, MAX_QUOTE_AGE_MS, MIN_SECONDS_LEFT,
     closedRows, windowStartSec, polymarketSlug, emaTrendUnit, volumeConfirmation, flowFromTrades, createFlowWindow, bookUnit,
-    computeBias, marketMicro, decide, feeLabel, probUp, feeCost, tradeEvaluation, parseGdeltDate, candleFresh, windowReading, windowMovePct
+    computeBias, marketMicro, decide, feeLabel, probUp, feeCost, tradeEvaluation, parseGdeltDate, candleFresh, minuteThreeDue, windowReading, windowMovePct
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

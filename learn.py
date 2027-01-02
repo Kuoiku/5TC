@@ -81,6 +81,27 @@ def market_prob(row: dict[str, Any]) -> float | None:
     return None
 
 
+def _open_ask(ask: float | None) -> bool:
+    return ask is not None and 0 < ask < 1
+
+
+def early_market_prob(row: dict[str, Any]) -> float | None:
+    """Precio de mercado del bloqueo anticipado. Un ask por encima de 95¢ sigue contando."""
+    bid_up = _num(row.get("bid_up"))
+    ask_up = _num(row.get("ask_up"))
+    bid_down = _num(row.get("bid_down"))
+    ask_down = _num(row.get("ask_down"))
+    if bid_up is not None and ask_up is not None and _open_ask(ask_up) and 0 < bid_up < 1:
+        return _clip((bid_up + ask_up) / 2, 0.01, 0.99)
+    if ask_up is not None and ask_down is not None and _open_ask(ask_up) and _open_ask(ask_down) and (ask_up + ask_down) > 0:
+        return _clip(ask_up / (ask_up + ask_down), 0.01, 0.99)
+    if _open_ask(ask_up):
+        return _clip(ask_up, 0.01, 0.99)
+    if bid_down is not None and ask_down is not None and _open_ask(ask_down) and 0 < bid_down < 1:
+        return _clip(1 - (bid_down + ask_down) / 2, 0.01, 0.99)
+    return None
+
+
 def seconds_left(row: dict[str, Any]) -> float:
     start = _num(row.get("window_start"))
     recorded = row.get("recorded_at")

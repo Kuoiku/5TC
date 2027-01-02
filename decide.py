@@ -55,6 +55,11 @@ def should_lock(elapsed: float, chosen: int, ready: bool) -> bool:
     return DEADLINE_S <= elapsed < WINDOW_S
 
 
+def clock_elapsed(now: float, window_start: int) -> float:
+    """Segundos de la ventana según el reloj, no según el último sondeo."""
+    return max(0.0, float(now) - float(window_start))
+
+
 # Holdout TWAP: bloqueo anticipado solo si el lado es muy claro. Umbrales por tramo.
 # (desde, hasta, probabilidad mínima del lado, |z| mínimo, precio mínimo del favorito)
 EARLY_BUCKETS = (

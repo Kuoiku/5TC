@@ -39,6 +39,9 @@ assert.deepStrictEqual(F.windowReading(480000, {windowStart: 300, locked: true, 
 assert.deepStrictEqual(F.windowReading(480000, {windowStart: 300, locked: true, decision: 'DOWN', confidence: 0.989}), {action: 'DOWN', confidence: 0.989, current: true, early: false, lockSecond: null});
 assert.deepStrictEqual(F.windowReading(480000, {windowStart: 300, locked: true, decision: 'UP', confidence: 0.989}), {action: 'UP', confidence: 0.989, current: true, early: false, lockSecond: null});
 assert.deepStrictEqual(F.windowReading(480000, {windowStart: 300, locked: false, decision: 'WAIT', confidence: null}), {action: 'sin dato', confidence: null, current: true, early: false, lockSecond: null});
+assert.strictEqual(F.minuteThreeDue(479999, 300), false);
+assert.strictEqual(F.minuteThreeDue(480000, 300), true);
+assert.deepStrictEqual(F.windowReading(480000, {windowStart: 300, locked: true, decision: 'UP', confidence: 0.62, decisionElapsed: 180}), {action: 'UP', confidence: 0.62, current: true, early: false, lockSecond: 180});
 assert.strictEqual(F.polymarketSlug(300000), 'btc-updown-5m-300');
 assert.strictEqual(F.windowStartSec(1_700_000_123_000), Math.floor(1_700_000_123_000 / 300000) * 300);
 assert.ok(Math.abs(F.windowMovePct(47085.83, 47108.39) - ((47085.83 - 47108.39) / 47108.39 * 100)) < 1e-9);

@@ -71,7 +71,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "2.6"
+APP_VERSION = "2.6.1"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -1362,6 +1362,7 @@ def record_paper_window() -> None:
         "p_up": barrier.get("pUp"), "window_start": start, "recorded_at": utc_iso(),
     }
     p_market = learn.market_prob(book)
+    p_early_market = learn.early_market_prob(book)
     with database() as con:
         state = con.execute("SELECT weights, windows_learned FROM model_state WHERE id=1").fetchone()
         weights = learn.loads(None if not state else state["weights"])
@@ -1387,8 +1388,9 @@ def record_paper_window() -> None:
                 )
             lock_side, lock_confidence, early_lock = decide.next_lock(
                 elapsed, already_locked, barrier.get("pUp"), barrier.get("livePrice"), barrier.get("priceToBeat"),
-                barrier.get("sigma1m"), p_market, picked_side, picked_confidence,
+                barrier.get("sigma1m"), p_early_market, picked_side, picked_confidence,
             )
+            remember_lock_snap(start, barrier, p_early_market, picked_side, picked_confidence)
             if lock_side:
                 side = lock_side
                 confidence = lock_confidence
@@ -2359,6 +2361,83 @@ def collector_cycle() -> None:
     notify_milestones()
 
 
+LOCK_SNAP: dict[str, Any] | None = None
+
+
+def remember_lock_snap(start: int, barrier: dict[str, Any], market: float | None, side: str | None, confidence: float | None) -> None:
+    global LOCK_SNAP
+    LOCK_SNAP = {
+        "start": start,
+        "pUp": barrier.get("pUp"),
+        "live": barrier.get("livePrice"),
+        "beat": barrier.get("priceToBeat"),
+        "sigma": barrier.get("sigma1m"),
+        "market": market,
+        "side": side,
+        "confidence": confidence,
+    }
+
+
+def clock_lock_once() -> None:
+    """Bloquea con el reloj de la ventana y el último dato ya leído. No espera al siguiente sondeo."""
+    snap = LOCK_SNAP
+    if not snap:
+        return
+    now = time.time()
+    start = int(now) - (int(now) % 300)
+    if int(snap["start"]) != start:
+        return
+    elapsed = decide.clock_elapsed(now, start)
+    if elapsed >= decide.WINDOW_S:
+        return
+    if not claim_collector_lease():
+        return
+    picked_side, picked_confidence = snap.get("side"), snap.get("confidence")
+    with PAPER_LOCK:
+        with database() as con:
+            row = con.execute("SELECT locked, decision FROM window_log WHERE window_start=?", (start,)).fetchone()
+            already = bool(row and row["locked"] and row["decision"] in ("UP", "DOWN"))
+            side, confidence, early = decide.next_lock(
+                elapsed, already, snap.get("pUp"), snap.get("live"), snap.get("beat"),
+                snap.get("sigma"), snap.get("market"), picked_side, picked_confidence,
+            )
+            if not side:
+                return
+            if row:
+                con.execute(
+                    """UPDATE window_log SET locked=1, decision=?, candidate=?, decision_elapsed=?, confidence=?,
+                       live_price=COALESCE(live_price, ?), early_lock=?, price_to_beat=COALESCE(price_to_beat, ?)
+                       WHERE window_start=? AND (locked=0 OR decision NOT IN ('UP','DOWN'))""",
+                    (side, side, float(elapsed), confidence, snap.get("live"), 1 if early else 0, snap.get("beat"), start),
+                )
+            else:
+                con.execute(
+                    """INSERT OR IGNORE INTO window_log(
+                        window_start, recorded_at, strike_source, spot, candidate, decision, locked, decision_elapsed, confidence,
+                        live_price, price_to_beat, early_lock
+                    ) VALUES (?,?,?,?,?,?,1,?,?,?,?,?)""",
+                    (start, utc_iso(), "polymarket", snap.get("live"), side, side, float(elapsed), confidence, snap.get("live"), snap.get("beat"), 1 if early else 0),
+                )
+
+
+def clock_lock_loop() -> None:
+    armed = None
+    while True:
+        try:
+            clock_lock_once()
+        except Exception as exc:
+            collector_log("reloj de bloqueo: " + str(exc)[:160])
+        now = time.time()
+        start = int(now) - (int(now) % 300)
+        target = start + decide.DEADLINE_S
+        if armed != start and now < target:
+            armed = start
+        delay = 0.1
+        if now < target:
+            delay = min(0.1, max(0.01, target - now))
+        time.sleep(delay)
+
+
 def background_loop() -> None:
     global COLLECTOR_BEAT, COLLECTOR_LOG_AT
     while True:
@@ -2771,6 +2850,7 @@ if __name__ == "__main__":
     initialize_db()
     LOOP_THREAD = threading.Thread(target=background_loop, name="paper-twap", daemon=True)
     LOOP_THREAD.start()
+    threading.Thread(target=clock_lock_loop, name="lock-clock", daemon=True).start()
     threading.Thread(target=watchdog_loop, name="collector-watchdog", daemon=True).start()
     meta = pretrained_meta()
     if meta.get("sha256"):

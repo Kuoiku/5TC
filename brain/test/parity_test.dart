@@ -44,6 +44,12 @@ void main() {
     final held = nextLock(elapsed: 150, alreadyLocked: true, pUp: 0.8, live: 46930, beat: 46849.69, sigma: 34.7, pMarket: 0.9, fallbackSide: 'UP', fallbackConfidence: 0.8);
     expect(held.side, isNull);
     expect(held.early, isFalse);
+    expect(clockElapsed(1800000180.0, 1800000000), 180);
+    expect(shouldLock(clockElapsed(1800000179.9, 1800000000), 180, true), isFalse);
+    expect(nextLock(elapsed: 180, alreadyLocked: false, pUp: 0.62, live: 46960, beat: 46855, sigma: 40, pMarket: null, fallbackSide: 'UP', fallbackConfidence: 0.62).side, 'UP');
+    final rich = {'ask_up': 0.993, 'ask_down': 0.008, 'bid_up': 0.99, 'bid_down': 0.004};
+    expect(marketProb(rich), isNull);
+    expect(earlyMarketProb(rich), greaterThanOrEqualTo(0.97));
   });
 
   test('fee is one cent per dollar contract', () {

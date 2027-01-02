@@ -36,6 +36,7 @@ class _DeskShellState extends State<DeskShell> {
   String? _url;
   String? _error;
   Timer? _timer;
+  Timer? _lockTimer;
   final LiveDesk _desk = LiveDesk();
 
   @override
@@ -54,6 +55,9 @@ class _DeskShellState extends State<DeskShell> {
       _timer = Timer.periodic(const Duration(seconds: 2), (_) {
         _desk.refresh().catchError((_) {});
       });
+      _lockTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        _desk.lockFromClock().catchError((_) {});
+      });
       await _desk.refresh();
       if (mounted) setState(() => _url = url);
     } catch (error) {
@@ -64,6 +68,7 @@ class _DeskShellState extends State<DeskShell> {
   @override
   void dispose() {
     _timer?.cancel();
+    _lockTimer?.cancel();
     super.dispose();
   }
 

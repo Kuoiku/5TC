@@ -132,6 +132,35 @@ class DecideTests(unittest.TestCase):
         later = decide.next_lock(150, True, 0.2, beat + 80, beat, sigma, 0.9, "UP", 0.8)
         self.assertEqual(later, (None, None, False))
 
+    def test_minute_three_lock_follows_the_window_clock(self):
+        start = 1_800_000_000
+        self.assertLess(decide.clock_elapsed(start + 179.9, start), 180)
+        self.assertFalse(decide.should_lock(decide.clock_elapsed(start + 179.9, start), 180, True))
+        elapsed = decide.clock_elapsed(start + 180.0, start)
+        self.assertEqual(elapsed, 180.0)
+        side, confidence, early = decide.next_lock(elapsed, False, 0.62, 46960.0, 46855.0, 40.0, None, "UP", 0.62)
+        self.assertEqual(side, "UP")
+        self.assertAlmostEqual(confidence, 0.62)
+        self.assertFalse(early)
+        # El sondeo anterior, a los 178 s, todavía no bloquea.
+        self.assertEqual(decide.next_lock(178, False, 0.62, 46960.0, 46855.0, 40.0, None, "UP", 0.62), (None, None, False))
+
+    def test_early_market_keeps_a_favorite_above_95_cents(self):
+        book = {"ask_up": 0.993, "ask_down": 0.008, "bid_up": 0.990, "bid_down": 0.004}
+        self.assertIsNone(learn.market_prob(book))
+        market = learn.early_market_prob(book)
+        self.assertIsNotNone(market)
+        self.assertGreaterEqual(market, 0.97)
+        beat = 46855.51
+        live = 46963.48
+        sigma = 44.0
+        p_up = __import__("server").prob_up(live, beat, sigma, 300 - 159, live)
+        side, confidence = decide.early_decision(159, p_up, live, beat, sigma, market)
+        self.assertEqual(side, "UP")
+        self.assertGreaterEqual(confidence, 0.97)
+        blocked, _ = decide.early_decision(159, p_up, live, beat, sigma, learn.market_prob(book))
+        self.assertIsNone(blocked)
+
     def test_lessons_need_a_few_windows(self):
         rows = []
         for _ in range(4):

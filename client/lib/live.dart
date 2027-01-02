@@ -26,6 +26,8 @@ class LiveDesk {
   final List<Map<String, dynamic>> _twap = [];
   final List<Map<String, dynamic>> _resolved = [];
   int? _bookSecond;
+  Map<String, dynamic>? _lockSnap;
+  bool _clockBusy = false;
 
   Future<void> loadModel(String jsonText, String sidecar) async {
     final loaded = loadPretrained(jsonText, sidecar);
@@ -142,6 +144,7 @@ class LiveDesk {
       'recorded_at': DateTime.now().toUtc().toIso8601String(),
     };
     final market = marketProb(row);
+    final earlyMarket = earlyMarketProb(row);
     final p = predict(weights, features(row), market, seen);
     final prefs = await SharedPreferences.getInstance();
     final key = 'lock-$start';
@@ -168,10 +171,24 @@ class LiveDesk {
       live: live,
       beat: beat,
       sigma: _sigma(),
-      pMarket: market,
+      pMarket: earlyMarket,
       fallbackSide: picked.side,
       fallbackConfidence: picked.confidence,
     );
+    _lockSnap = {
+      'start': start,
+      'pUp': pPhysics,
+      'live': live,
+      'beat': beat,
+      'sigma': _sigma(),
+      'market': earlyMarket,
+      'side': picked.side,
+      'confidence': picked.confidence,
+      'shadow': shadow,
+      'p': p,
+      'askUp': askUp,
+      'askDown': askDown,
+    };
     if (!locked && choice.side != null) {
       decision = choice.side!;
       confidence = choice.confidence;
@@ -217,6 +234,51 @@ class LiveDesk {
       'elapsed': elapsed,
     };
     error = modelOk ? null : 'El modelo preentrenado no pasó la comprobación SHA-256. La lectura queda en WAIT.';
+  }
+
+  Future<void> lockFromClock() async {
+    if (_clockBusy || kIsWeb) return;
+    final snap = _lockSnap;
+    if (snap == null) return;
+    _clockBusy = true;
+    try {
+      final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+      final now = nowMs / 1000.0;
+      final start = now.floor() - (now.floor() % 300);
+      if (snap['start'] != start) return;
+      final elapsed = clockElapsed(now, start);
+      if (elapsed >= 300) return;
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'lock-$start';
+      final decision = prefs.getString('$key-side') ?? 'WAIT';
+      final locked = (prefs.getBool(key) ?? false) && (decision == 'UP' || decision == 'DOWN');
+      final choice = nextLock(
+        elapsed: elapsed,
+        alreadyLocked: locked,
+        pUp: snap['pUp'],
+        live: snap['live'],
+        beat: snap['beat'],
+        sigma: snap['sigma'],
+        pMarket: snap['market'],
+        fallbackSide: snap['side'] as String?,
+        fallbackConfidence: snap['confidence'] is num ? (snap['confidence'] as num).toDouble() : null,
+      );
+      if (locked || choice.side == null) return;
+      await prefs.setBool(key, true);
+      await prefs.setBool('$key-early', choice.early);
+      await prefs.setString('$key-side', choice.side!);
+      if (choice.confidence != null) await prefs.setDouble('$key-conf', choice.confidence!);
+      await prefs.setString('$key-shadow', snap['shadow'] as String? ?? 'WAIT');
+      if (snap['p'] is num) await prefs.setDouble('$key-p', (snap['p'] as num).toDouble());
+      if (snap['market'] is num) await prefs.setDouble('$key-mkt', (snap['market'] as num).toDouble());
+      if (snap['askUp'] is num) await prefs.setDouble('$key-ask-up', (snap['askUp'] as num).toDouble());
+      if (snap['askDown'] is num) await prefs.setDouble('$key-ask-down', (snap['askDown'] as num).toDouble());
+      await prefs.setInt('$key-elapsed', elapsed.floor());
+      if (snap['beat'] is num) await prefs.setDouble('$key-beat', (snap['beat'] as num).toDouble());
+      if (snap['live'] is num) await prefs.setDouble('$key-live', (snap['live'] as num).toDouble());
+    } finally {
+      _clockBusy = false;
+    }
   }
 
   Future<void> _resolvePrevious(int currentStart) async {

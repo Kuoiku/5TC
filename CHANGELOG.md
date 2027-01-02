@@ -1,5 +1,10 @@
 # 5TC — CHANGELOG
 
+## v2.6.1 — 2027-01-02
+
+- La decisión del minuto 3 se bloquea y se muestra con el reloj de la ventana, a los 180 s, sin esperar al siguiente sondeo.
+- El bloqueo anticipado lee el precio de mercado aunque el ask del favorito pase de 95¢. Antes ese precio desaparecía y la regla no podía disparar. Los umbrales del holdout no cambian: en las ventanas en vivo revisadas, con ese precio, la del 2 de enero 06:10 UTC habría bloqueado UP a los 159 s.
+
 ## v2.6 — 2027-01-02
 
 - Si el lado es muy claro antes de 3:00, la decisión se bloquea en ese segundo, con su confianza, y la caja marca anticipada. Si no, se bloquea a los 3:00 como antes y ya no cambia.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { chooseTiming, commitSecond, earlyDecision, nextLock, pagePrice, postmortem, pricesMatch, publicModelDecision, shouldLock } from "../lib/decide.mjs";
+import { chooseTiming, clockElapsed, commitSecond, earlyDecision, nextLock, pagePrice, postmortem, pricesMatch, publicModelDecision, shouldLock } from "../lib/decide.mjs";
+import { earlyMarketProb, marketProb } from "../lib/learn.mjs";
 
 assert.equal(pagePrice(49173.65749705389), "$49,173.66");
 assert.equal(pagePrice(49188.303121852405), "$49,188.30");
@@ -73,4 +74,13 @@ const first = nextLock(90, false, 0.0013, 46684.69, 46849.69, 34.7, 0.02, "DOWN"
 assert.equal(first.side, "DOWN");
 assert.equal(first.early, true);
 assert.deepEqual(nextLock(150, true, 0.8, 46930, 46849.69, 34.7, 0.9, "UP", 0.8), { side: null, confidence: null, early: false });
+const start = 1_800_000_000;
+assert.equal(clockElapsed(start + 180, start), 180);
+assert.equal(shouldLock(clockElapsed(start + 179.9, start), 180, true), false);
+assert.equal(shouldLock(clockElapsed(start + 180, start), 180, true), true);
+assert.deepEqual(nextLock(178, false, 0.62, 46960, 46855, 40, null, "UP", 0.62), { side: null, confidence: null, early: false });
+assert.equal(nextLock(clockElapsed(start + 180, start), false, 0.62, 46960, 46855, 40, null, "UP", 0.62).side, "UP");
+const richBook = { ask_up: 0.993, ask_down: 0.008, bid_up: 0.99, bid_down: 0.004 };
+assert.equal(marketProb(richBook), null);
+assert.ok(earlyMarketProb(richBook) >= 0.97);
 console.log("decide tests ok");

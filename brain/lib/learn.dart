@@ -50,6 +50,26 @@ double? marketProb(Map<String, dynamic> row) {
   return null;
 }
 
+bool _openAsk(double? ask) => ask != null && ask > 0 && ask < 1;
+
+double? earlyMarketProb(Map<String, dynamic> row) {
+  final bidUp = _num(row['bid_up']);
+  final askUp = _num(row['ask_up']);
+  final bidDown = _num(row['bid_down']);
+  final askDown = _num(row['ask_down']);
+  if (bidUp != null && askUp != null && _openAsk(askUp) && bidUp > 0 && bidUp < 1) {
+    return clip((bidUp + askUp) / 2, 0.01, 0.99);
+  }
+  if (_openAsk(askUp) && _openAsk(askDown) && askUp! + askDown! > 0) {
+    return clip(askUp / (askUp + askDown), 0.01, 0.99);
+  }
+  if (_openAsk(askUp)) return clip(askUp!, 0.01, 0.99);
+  if (bidDown != null && askDown != null && _openAsk(askDown) && bidDown > 0 && bidDown < 1) {
+    return clip(1 - (bidDown + askDown) / 2, 0.01, 0.99);
+  }
+  return null;
+}
+
 double secondsLeft(Map<String, dynamic> row) {
   final start = _num(row['window_start']);
   final recorded = row['recorded_at'];

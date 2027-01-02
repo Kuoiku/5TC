@@ -34,6 +34,11 @@ bool shouldLock(double elapsed, int chosen, bool ready) {
   return elapsed >= deadlineS && elapsed < windowS;
 }
 
+double clockElapsed(double now, int windowStart) {
+  final elapsed = now - windowStart;
+  return elapsed < 0 ? 0 : elapsed;
+}
+
 const _earlyBuckets = [
   [60, 90, 0.995, 3.5, 0.98],
   [90, 120, 0.99, 3.0, 0.97],

@@ -10,7 +10,7 @@
     ws: null, wsGen: 0, wsState: 'connecting', wsRetry: 0, wsTimer: null, wsAt: 0,
     trades: [], book: null, futures: null, fear: null, polymarket: null,
     marketStart: 0, lastSignal: null, lastSnapshotAt: 0, clockOffsetMs: 0, clockSynced: false,
-    newsAt: 0, newsBusy: false, refreshBusy: false, restTimer: null,
+    newsAt: 0, newsBusy: false, refreshBusy: false, paperBusy: false, paperClockAt: 0, restTimer: null,
     twap: null, twapAt: 0, lastLive: null, lastLiveWindow: 0, lastBeat: null, lastBeatWindow: 0, twapRetry: null, geoblock: null, paper: null, depthAt: 0, futuresAt: 0,
     wsAttempt: 0, clob: null, clobGen: 0, clobState: 'off', clobAt: 0, clobTimer: null, clobAttempt: 0,
     clockStarted: false, clockWorker: null, clockSecond: '',
@@ -1052,6 +1052,22 @@
     }
     $('localClock').textContent = new Date(now).toLocaleTimeString('es-CR', zone);
     if (state.polymarket) renderDecision();
+    const board = state.paper && state.paper.board;
+    const locked = !!(board && board.locked && Number(board.windowStart) === Math.floor(start / 1000));
+    const elapsedSec = elapsed / 1000;
+    if (!locked && elapsedSec >= 60 && elapsedSec < 300) {
+      const crossed = FiveTC.minuteThreeDue(now, Math.floor(start / 1000));
+      if (crossed || !state.paperClockAt || Date.now() - state.paperClockAt >= 1000) {
+        state.paperClockAt = Date.now();
+        requestPaper();
+      }
+    }
+  }
+
+  function requestPaper() {
+    if (state.paperBusy) return;
+    state.paperBusy = true;
+    loadPaper().catch(() => {}).finally(() => { state.paperBusy = false; });
   }
 
   async function refreshCore(initial = false) {
@@ -1119,7 +1135,7 @@
       });
     };
     pollTwap();
-    setInterval(() => loadPaper().catch(() => {}), 5000);
+    setInterval(() => requestPaper(), 5000);
     setInterval(() => loadMacro().catch(() => {}), 300000);
     setInterval(() => { if (state.clobState !== 'live' && state.polymarket?.found) connectClob(); }, 15000);
     setInterval(syncServerClock, 300000);

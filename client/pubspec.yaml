@@ -1,7 +1,7 @@
 name: five_tc
 description: 5TC, mesa de lectura BTC a 5 minutos.
 publish_to: none
-version: 2.6.0+10
+version: 2.6.1+11
 
 environment:
   sdk: ^3.14.4
