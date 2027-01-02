@@ -29,9 +29,39 @@ int commitSecond(dynamic raw) {
 }
 
 bool shouldLock(double elapsed, int chosen, bool ready) {
-  if (elapsed < deadlineS || elapsed >= windowS) return false;
-  if (ready && elapsed >= commitSecond(chosen)) return true;
-  return elapsed >= windowS - 1;
+  return elapsed >= deadlineS && elapsed < windowS;
+}
+
+double? _finite(dynamic value) {
+  if (value == null) return null;
+  final number = value is num ? value.toDouble() : double.tryParse('$value');
+  if (number == null || !number.isFinite) return null;
+  return number;
+}
+
+/// Lado público del modelo. side queda null solo si no hay ningún dato usable.
+({String? side, double? confidence}) publicModelDecision({
+  dynamic pLearned,
+  dynamic pMarket,
+  dynamic pPhysics,
+  dynamic live,
+  dynamic beat,
+}) {
+  final liveN = _finite(live);
+  final beatN = _finite(beat);
+  final marketN = _finite(pMarket);
+  final physicsN = _finite(pPhysics);
+  final learnedN = _finite(pLearned);
+  if (liveN == null && beatN == null && marketN == null && physicsN == null) {
+    return (side: null, confidence: null);
+  }
+  var probability = learnedN ?? physicsN ?? marketN;
+  if (probability == null && liveN != null && beatN != null) {
+    probability = liveN >= beatN ? 0.5 : 0.499999;
+  }
+  if (probability == null) return (side: null, confidence: null);
+  final side = probability >= 0.5 ? 'UP' : 'DOWN';
+  return (side: side, confidence: confidenceOf(probability, side));
 }
 
 double? confidenceOf(double? pUp, String side) {
@@ -45,6 +75,7 @@ String publicSide(String? side) => side == 'UP' || side == 'DOWN' ? side! : 'WAI
 
 /// Public reading. At window close the desk returns to WAIT immediately.
 String readingNow({required int elapsed, required bool locked, required String? decision}) {
-  if (elapsed >= windowS || elapsed < deadlineS || !locked) return 'WAIT';
-  return publicSide(decision);
+  if (elapsed >= windowS || elapsed < deadlineS) return 'WAIT';
+  if (locked && (decision == 'UP' || decision == 'DOWN')) return decision!;
+  return 'sin dato';
 }

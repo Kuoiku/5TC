@@ -15,10 +15,25 @@ class DecideTests(unittest.TestCase):
         self.assertFalse(decide.should_lock(40, 180, True))
         self.assertFalse(decide.should_lock(179, 180, True))
         self.assertTrue(decide.should_lock(180, 180, True))
-        self.assertFalse(decide.should_lock(180, 180, False))
+        self.assertTrue(decide.should_lock(180, 180, False))
         self.assertTrue(decide.should_lock(299, 180, False))
         self.assertFalse(decide.should_lock(300, 180, True))
         self.assertEqual(decide.commit_second(90), 180)
+
+    def test_minute_three_locks_model_up_or_down(self):
+        side, confidence = decide.public_model_decision(0.62, 0.55, 0.51, 101, 100)
+        self.assertEqual(side, "UP")
+        self.assertAlmostEqual(confidence, 0.62)
+        side, confidence = decide.public_model_decision(0.41, 0.55, 0.51, 99, 100)
+        self.assertEqual(side, "DOWN")
+        self.assertAlmostEqual(confidence, 0.59)
+        side, confidence = decide.public_model_decision(None, None, None, 101, 100)
+        self.assertEqual(side, "UP")
+        self.assertIsNotNone(confidence)
+        side, confidence = decide.public_model_decision(None, None, None, None, None)
+        self.assertIsNone(side)
+        self.assertIsNone(confidence)
+        self.assertNotIn(side, ("WAIT", "ABSTENERSE"))
 
     def test_timing_uses_only_resolved_samples(self):
         samples = []

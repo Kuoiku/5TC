@@ -48,7 +48,7 @@ class UITests(unittest.TestCase):
     def test_missing_values_are_labeled(self):
         script = (ROOT / "js/5tc.js").read_text(encoding="utf-8")
         self.assertIn("sin dato", script)
-        self.assertIn("No se decide antes de 3:00", script)
+        self.assertIn("WAIT", script)
         self.assertIn("paintCache", script)
         self.assertNotIn("0.05 × p", script)
 
@@ -58,7 +58,9 @@ class UITests(unittest.TestCase):
         self.assertNotIn("client\" / \"build\" / \"web", server)
 
     def test_version_file(self):
-        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.4")
+        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.5")
+        self.assertNotIn("la lectura pública es WAIT", html := (ROOT / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("lectura del modelo", html)
         css = (ROOT / "css/5tc.css").read_text(encoding="utf-8")
         self.assertIn("policy-scroll", css)
         self.assertIn("safe-area-inset-bottom", css)

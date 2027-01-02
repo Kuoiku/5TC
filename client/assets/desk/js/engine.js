@@ -391,13 +391,14 @@
     if (!board || Number(board.windowStart) !== start) {
       return {action: 'WAIT', confidence: null, current: false};
     }
+    const elapsed = Math.floor(nowMs / 1000) - start;
+    if (elapsed < 180) return {action: 'WAIT', confidence: null, current: true};
     const locked = !!board.locked;
     if (locked && (board.decision === 'UP' || board.decision === 'DOWN')) {
       const confidence = Number(board.confidence);
       return {action: board.decision, confidence: Number.isFinite(confidence) ? confidence : null, current: true};
     }
-    if (!locked) return {action: 'PENDIENTE', confidence: null, current: true};
-    return {action: 'ABSTENERSE', confidence: null, current: true};
+    return {action: 'sin dato', confidence: null, current: true};
   }
 
   root.FiveTC = {

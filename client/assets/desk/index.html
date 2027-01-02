@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/5tc.css?v=2.4">
+  <link rel="stylesheet" href="/css/5tc.css?v=2.5">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
@@ -21,10 +21,10 @@
         <div class="panel-kicker">5TC · UNA VEZ EN ESTE APARATO</div>
         <h2>Política y privacidad</h2>
         <p>5TC es una mesa de lectura. No envía órdenes, no pide wallet, no conecta una wallet y no mueve dinero. No guarda claves de trading.</p>
-        <p>La decisión UP, DOWN o ABSTENERSE es una lectura del mercado BTC de cinco minutos. ABSTENERSE es el WAIT público mientras no hay una ventaja demostrada. No es una recomendación de inversión ni una probabilidad garantizada. Nada de esta pantalla es una recomendación de compra.</p>
+        <p>Desde el minuto 3, la decisión UP o DOWN es la lectura del modelo, con su confianza. No es una ventaja demostrada, ni una recomendación de inversión, ni una probabilidad garantizada. Nada de esta pantalla es una recomendación de compra.</p>
         <p>El precio de resolución es el TWAP Chainlink de 60 segundos. Esta versión usa el historial público que publica Polymarket, porque el stream directo de Chainlink pide credenciales de pago. El gráfico, el spot, el flujo y el libro de Binance no son el precio Chainlink de resolución ni el precio ejecutable de Polymarket. Comprar un contrato sería cruzar el ask. El spot de Binance puede diferir.</p>
         <p>La lectura técnica de Binance es un sesgo heurístico, no una probabilidad y no una orden. Funding, open interest y Fear &amp; Greed no votan. Un RSI alto o bajo no es una orden de reversión. Fear &amp; Greed es un dato diario y no es una señal de 5 minutos. Mark e index son del perpetuo: no son Chainlink ni el spot. Los titulares de GDELT son externos y no se verifican uno a uno.</p>
-        <p>El holdout del modelo reentrenado no demostró ventaja frente al mercado después de comisión, así que la puerta pública permanece cerrada. Sin ventaja estadística tras comisión, la lectura pública es WAIT. Un precio, un indicador o una noticia pueden fallar. Cuando faltan, la casilla dice sin dato y no se inventa el número.</p>
+        <p>El holdout del modelo reentrenado no demostró ventaja frente al mercado después de comisión. La decisión pública es la lectura del modelo, no una ventaja demostrada. Un precio, un indicador o una noticia pueden fallar. Cuando no hay ningún dato para decidir, la casilla dice sin dato y no se inventa el número.</p>
         <p>Los comentarios se guardan en el servidor cuando usas la web publicada. No incluyas contraseñas ni claves. En el teléfono y en Windows, la aceptación de esta política queda solo en este aparato.</p>
         <p>Polymarket puede restringir el uso según la región, incluido Estados Unidos. La mesa comprueba esa restricción por dentro y no la muestra en el escritorio. Tú decides si abres esa plataforma. Esta pantalla sigue siendo solo lectura aunque no figure restricción.</p>
         <p>La probabilidad experimental, el score y cualquier lado UP o DOWN no garantizan el resultado. La mesa no envía la orden. No se recomienda apostar. La operación real está deshabilitada. El registro en papel no autoriza dinero real.</p>
@@ -106,8 +106,8 @@
               <div><span>COSTE AL ASK</span><b id="polyCost">sin dato</b></div>
             </div>
             <div class="decision-box">
-              <div class="decision-head"><span>DECISIÓN</span><b id="decisionAction" class="decision-action abstain">PENDIENTE</b><span class="decision-confidence" id="decisionConfidence" hidden></span></div>
-              <p id="decisionLock">Una sola decisión por ventana: UP, DOWN o ABSTENERSE. Se bloquea como máximo a los 3:00 y ya no cambia.</p>
+              <div class="decision-head"><span>DECISIÓN</span><b id="decisionAction" class="decision-action abstain">WAIT</b><span class="decision-confidence" id="decisionConfidence" hidden></span></div>
+              <p id="decisionLock">Antes de 3:00 la lectura es WAIT. Desde 3:00 se bloquea UP o DOWN, con su confianza, y ya no cambia.</p>
               <p id="decisionEv">EV no calculable: el score no es una probabilidad.</p>
               <ul id="decisionReasons"></ul>
               <div class="fee-line" id="polyFee">comisión no informada</div>
@@ -230,7 +230,7 @@
             <p><b>Qué es.</b> La cuenta atrás es el tiempo que falta para el cierre de la ventana de cinco minutos. El inicio es un múltiplo de 300 segundos Unix. El reloj indica si la hora viene de Binance o del reloj local.</p>
             <p><b>De dónde sale.</b> El slug del mercado usa ese inicio. El reloj se sincroniza con <code>/api/v3/time</code> de Binance cuando responde.</p>
             <p><b>Cómo se lee.</b> 05:00 es una ventana nueva. 02:00 significa que ya pasaron 3:00 y la decisión ya puede estar bloqueada. Al llegar a 00:00 la ventana cierra y la lectura vuelve a WAIT en ese mismo instante.</p>
-            <p><b>Ejemplo.</b> Si el reloj marca 03:16 restantes, van 1:44 de ventana. La decisión sigue pendiente porque todavía no llegan los 3:00.</p>
+            <p><b>Ejemplo.</b> Si el reloj marca 03:16 restantes, van 1:44 de ventana. La decisión sigue en WAIT porque todavía no llegan los 3:00.</p>
           </details>
           <details class="panel learn-card"><summary>High, low, volumen, spread y cambio</summary>
             <p><b>Qué es.</b> High 24h, low 24h, volumen 24h y el cambio porcentual describen el spot BTCUSDT de Binance. El spread de esa franja es ask menos bid del libro spot de Binance, en puntos básicos.</p>
@@ -266,7 +266,7 @@
             <p><b>Qué es.</b> El bloque LECTURA BINANCE es un sesgo heurístico de 0 a 100. UP, DOWN o WAIT en ese bloque es contexto técnico. No es la decisión de la ventana y no es una probabilidad.</p>
             <p><b>De dónde sale.</b> Velas cerradas de Binance. Funding, open interest y Fear &amp; Greed no votan en ese score.</p>
             <p><b>Cómo se lee.</b> El número resume tendencia, momentum y volumen. La lista de factores muestra qué empujó el score. Si faltan velas, el bloque queda en WAIT.</p>
-            <p><b>Ejemplo.</b> DOWN con 73/100 y factores negativos describe el spot. La decisión de Polymarket puede seguir en ABSTENERSE.</p>
+            <p><b>Ejemplo.</b> DOWN con 73/100 y factores negativos describe el spot. La decisión de la ventana es la lectura del modelo, no este sesgo.</p>
           </details>
           <details class="panel learn-card"><summary>RSI (14)</summary>
             <p><b>Qué es.</b> RSI mide el momentum de las velas de 1 minuto ya cerradas, en una escala de 0 a 100.</p>
@@ -347,22 +347,22 @@
 
         <div class="learn-pane" data-pane="decision">
           <details class="panel learn-card" open><summary>Decisión UP, DOWN o WAIT, confianza y bloqueo del minuto 3</summary>
-            <p><b>Qué es.</b> Hay una sola decisión por ventana. En esta mesa el WAIT público se muestra como ABSTENERSE, igual que en v1.11. UP o DOWN solo aparecen si la puerta pública está abierta y el lado supera el ask y la comisión. La confianza solo se muestra al lado de UP o DOWN. Si la lectura es WAIT, ABSTENERSE o PENDIENTE, no hay confianza.</p>
-            <p><b>De dónde sale.</b> El modelo se reentrenó solo con ventanas cuyo resultado se verificó con el TWAP. Antes de los 3:00 no se bloquea. Desde los 3:00 se bloquea una vez y ya no cambia. Al cerrar la ventana la lectura vuelve a WAIT en el límite de la ventana, sin esperar al siguiente sondeo. Después sigue las reglas normales de la ventana nueva. Las medidas en sombra —TWAP del minuto final, fuente de precio y horizontes de 5, 15 y 60 minutos— se guardan y no abren la puerta por sí solas.</p>
-            <p><b>Cómo se lee.</b> PENDIENTE: todavía no es el minuto 3, o faltan precio, barrera o ask. ABSTENERSE: la ventana ya tiene decisión y no hay lado público. UP o DOWN: hay un lado bloqueado, con la confianza al lado. P(UP) experimental es la probabilidad del modelo físico.</p>
-            <p><b>Ejemplo.</b> A los 2:10 la caja dice PENDIENTE. A los 3:01 dice ABSTENERSE y no cambia aunque el precio se mueva. Si la puerta se abre y el lado es UP, la caja muestra UP y la confianza al lado. Al cierre, la caja pasa a WAIT.</p>
+            <p><b>Qué es.</b> Hay una sola decisión por ventana. Antes del minuto 3 la lectura es WAIT y no muestra confianza. Desde los 3:00 la caja muestra UP o DOWN, el lado del modelo, con la confianza al lado. Esa lectura no es una ventaja demostrada.</p>
+            <p><b>De dónde sale.</b> El modelo se reentrenó solo con ventanas cuyo resultado se verificó con el TWAP. Antes de los 3:00 no se bloquea. A los 3:00 se bloquea UP o DOWN una vez y ya no cambia. Si falta un precio, se usa el mejor dato disponible. Solo si no hay ningún dato para decidir, la casilla dice sin dato. Al cerrar la ventana la lectura vuelve a WAIT en el límite de la ventana, sin esperar al siguiente sondeo. Las medidas en sombra —TWAP del minuto final, fuente de precio y horizontes de 5, 15 y 60 minutos— se guardan por dentro.</p>
+            <p><b>Cómo se lee.</b> WAIT: todavía no es el minuto 3. UP o DOWN: lado del modelo bloqueado, con la confianza al lado. sin dato: no hubo ningún dato para decidir. P(UP) experimental es la probabilidad del modelo físico.</p>
+            <p><b>Ejemplo.</b> A los 2:10 la caja dice WAIT. A los 3:00 dice UP o DOWN con la confianza y no cambia aunque el precio se mueva. Al cierre, la caja pasa a WAIT.</p>
           </details>
           <details class="panel learn-card"><summary>P(UP) experimental, barrera y razones</summary>
             <p><b>Qué es.</b> P(UP) experimental estima la probabilidad de que el TWAP termine en UP, con el precio, la barrera, la volatilidad y el tiempo que queda. Las razones listan bloqueos y la ventaja frente al ask.</p>
             <p><b>De dónde sale.</b> Precio y barrera de Polymarket. La volatilidad sale de los cambios recientes. El ask sale del libro.</p>
             <p><b>Cómo se lee.</b> 54% significa que el cálculo inclina un poco a UP. No autoriza una compra. Si la barrera todavía no es oficial, el panel lo marca.</p>
-            <p><b>Ejemplo.</b> P(UP) 54.2% con barrera oficial. El ask UP a 43¢ puede parecer barato, y aun así la decisión pública sigue en ABSTENERSE si la puerta está cerrada.</p>
+            <p><b>Ejemplo.</b> P(UP) 54.2% con barrera oficial. El ask UP a 43¢ puede parecer barato. Desde el minuto 3 la caja muestra el lado del modelo y su confianza, aunque ese lado no cubra el ask y la comisión.</p>
           </details>
           <details class="panel learn-card"><summary>Post-mortems, historial y aprendizaje</summary>
             <p><b>Qué es.</b> Cuando una ventana cierra, el historial guarda la decisión, el resultado, el price to beat, el precio al decidir y el precio final. El post-mortem escribe por qué esa lectura acertó o falló. Las lecciones agrupan condiciones que se repiten.</p>
             <p><b>De dónde sale.</b> El colector resuelve la ventana con el resultado oficial y actualiza el registro en papel. El aprendizaje continuo usa solo ventanas ya resueltas. El panel del modelo muestra muestra, acierto, cobertura, P&amp;L frente al mercado, intervalo y calibración.</p>
-            <p><b>Cómo se lee.</b> Un acierto de dirección no es un beneficio si el ask ya era caro. La puerta pública sigue cerrada mientras la muestra no demuestre ventaja después de comisión. El CSV exporta ese registro.</p>
-            <p><b>Ejemplo.</b> “ABSTENERSE. El resultado fue UP.” significa que no hubo lado público. El texto añade si la dirección interna del modelo habría acertado. Eso no convierte la abstención en una apuesta.</p>
+            <p><b>Cómo se lee.</b> Un acierto de dirección no es un beneficio si el ask ya era caro. El historial puntúa la decisión pública UP o DOWN que se mostró. La puerta interna sigue midiendo acierto, P&amp;L después de $0.01 e intervalos. El CSV exporta ese registro.</p>
+            <p><b>Ejemplo.</b> “UP. El resultado fue DOWN.” significa que la lectura pública de esa ventana fue UP y el TWAP cerró DOWN.</p>
           </details>
         </div>
 
@@ -371,13 +371,13 @@
             <p><b>Qué es.</b> La cuenta interna de titular usa $0.01 por cada contrato de $1. Un contrato que paga $1 cuesta el ask más esa comisión.</p>
             <p><b>De dónde sale.</b> Es la regla de esta versión para el papel y para la puerta. La pantalla no envía la orden.</p>
             <p><b>Cómo se lee.</b> Si el ask es 50¢, el coste de referencia es 51¢. Una probabilidad de 54% no cubre ese coste con holgura. Por eso la ventaja se mide después de comisión.</p>
-            <p><b>Ejemplo.</b> Ask UP 43.0¢ más $0.01 = 44.0¢ de coste por contrato de $1. Si el modelo no supera ese coste con la muestra exigida, la decisión pública es ABSTENERSE.</p>
+            <p><b>Ejemplo.</b> Ask UP 43.0¢ más $0.01 = 44.0¢ de coste por contrato de $1. Esa cuenta se guarda en el registro interno. La decisión pública sigue siendo el lado del modelo.</p>
           </details>
           <details class="panel learn-card"><summary>Riesgo y límites de la mesa</summary>
             <p><b>Qué es.</b> 5TC es solo lectura. No conecta wallet, no guarda claves de trading y no mueve dinero. Un precio, un indicador o una noticia pueden fallar. Cuando faltan, la casilla dice sin dato.</p>
             <p><b>De dónde sale.</b> Cada panel nombra su fuente. Los avisos y las advertencias están en Política y privacidad, que se acepta una vez en cada aparato. La mesa no los repite en el escritorio.</p>
-            <p><b>Cómo se lee.</b> Nada de esta pantalla es una recomendación de inversión. El holdout del modelo reentrenado no demostró ventaja frente al mercado después de comisión, así que la puerta pública permanece cerrada.</p>
-            <p><b>Ejemplo.</b> Aunque el spot de Binance suba y el RSI esté alto, si el TWAP de Polymarket y el libro no confirman un lado con la puerta abierta, la decisión sigue en ABSTENERSE.</p>
+            <p><b>Cómo se lee.</b> Nada de esta pantalla es una recomendación de inversión. El holdout del modelo reentrenado no demostró ventaja frente al mercado después de comisión. La decisión es la lectura del modelo, no una ventaja demostrada.</p>
+            <p><b>Ejemplo.</b> Aunque el spot de Binance suba y el RSI esté alto, la caja de decisión muestra el lado del modelo desde el minuto 3. Ese lado puede fallar.</p>
           </details>
           <details class="panel learn-card"><summary>Comentarios, política y qué no hace la mesa</summary>
             <p><b>Qué es.</b> Política y privacidad se acepta una vez en cada aparato. El formulario de comentario guarda el texto en el servidor de la web. El panel ADMIN es privado.</p>
@@ -389,7 +389,7 @@
       </section>
 
       <footer class="footer-bar">
-        <div class="footer-brand"><b>5TC</b><span>v2.4</span></div>
+        <div class="footer-brand"><b>5TC</b><span>v2.5</span></div>
         <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><span class="footer-feedback"><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><span id="windowCountBadge" class="window-count" title="Ventanas recolectadas">sin dato</span></span><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
       </footer>
     </main>
@@ -444,9 +444,9 @@
     </section>
   </div>
 
-  <script src="/js/indicators.js?v=2.4"></script>
-  <script src="/js/engine.js?v=2.4"></script>
-  <script src="/js/5tc.js?v=2.4"></script>
+  <script src="/js/indicators.js?v=2.5"></script>
+  <script src="/js/engine.js?v=2.5"></script>
+  <script src="/js/5tc.js?v=2.5"></script>
   <script>
     (function () {
       try {

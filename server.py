@@ -71,7 +71,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "2.4"
+APP_VERSION = "2.5"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -1280,24 +1280,18 @@ def record_paper_window() -> None:
         state = con.execute("SELECT weights, windows_learned FROM model_state WHERE id=1").fetchone()
         weights = learn.loads(None if not state else state["weights"])
         seen = 0 if not state else int(state["windows_learned"])
-        stats_gate = False
-    try:
-        stats_gate = bool(model_summary().get("gateOpen"))
-    except Exception:
-        stats_gate = False
     feats = learn.features(book)
     p_learned = learn.predict(weights, feats, p_market, seen)
     shadow_now = _shadow_from_forecast(p_learned, ask_up, ask_down, seen)
-    side_now = shadow_now if stats_gate else "WAIT"
-    if not stats_gate and elapsed >= decide.DEADLINE_S and elapsed < decide.WINDOW_S:
-        side_now = _idea_side(barrier, ask_up, ask_down, p_market)
-    asks_ready = ask_up is not None and ask_down is not None and 0.05 <= ask_up <= 0.95 and 0.05 <= ask_down <= 0.95
-    ready = bool(barrier.get("official") and barrier.get("livePrice") is not None and barrier.get("priceToBeat") is not None and asks_ready)
+    picked_side, picked_confidence = decide.public_model_decision(
+        p_learned, p_market, barrier.get("pUp"), barrier.get("livePrice"), barrier.get("priceToBeat")
+    )
+    side_now = picked_side if elapsed >= decide.DEADLINE_S and picked_side else "WAIT"
     chosen = current_commit_second()
     with PAPER_LOCK:
         with database() as con:
             row = con.execute("SELECT locked, decision FROM window_log WHERE window_start=?", (start,)).fetchone()
-            already_locked = bool(row and row["locked"])
+            already_locked = bool(row and row["locked"] and row["decision"] in ("UP", "DOWN"))
             if elapsed < decide.WINDOW_S and barrier.get("livePrice") is not None:
                 con.execute(
                     """INSERT OR REPLACE INTO window_tick(
@@ -1305,15 +1299,15 @@ def record_paper_window() -> None:
                     ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                     (start, float(elapsed), utc_iso(), barrier.get("livePrice"), barrier.get("priceToBeat"), p_learned, p_market, ask_up, ask_down, side_now, shadow_now),
                 )
-            if not already_locked and decide.should_lock(elapsed, chosen, ready):
-                side = decide.public_side(side_now if ready else "WAIT")
-                confidence = decide.confidence_of(p_learned, side) if side in ("UP", "DOWN") else None
-                shadow = shadow_now if ready else "WAIT"
+            if not already_locked and decide.should_lock(elapsed, chosen, True) and picked_side:
+                side = picked_side
+                confidence = picked_confidence
+                shadow = shadow_now
                 if row:
                     con.execute(
                         """UPDATE window_log SET locked=1, decision=?, candidate=?, decision_elapsed=?, confidence=?,
                            live_price=?, features=?, shadow_side=?, p_up=?, ask_up=?, ask_down=?, spot=?
-                           WHERE window_start=? AND locked=0""",
+                           WHERE window_start=? AND (locked=0 OR decision NOT IN ('UP','DOWN'))""",
                         (side, side, float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats), shadow, p_learned, ask_up, ask_down, barrier.get("livePrice"), start),
                     )
                 else:
@@ -1909,7 +1903,7 @@ def decision_board() -> dict[str, Any]:
         pass
     locked = bool(current and current["locked"])
     raw_side = None if not current else current["decision"]
-    reading = "WAIT"
+    reading = "WAIT" if elapsed < decide.DEADLINE_S else "sin dato"
     confidence = None
     if locked and elapsed < decide.WINDOW_S and raw_side in ("UP", "DOWN"):
         reading = raw_side

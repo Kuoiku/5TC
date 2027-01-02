@@ -1,5 +1,13 @@
 # 5TC — CHANGELOG
 
+## v2.5 — 2027-01-02
+
+- Antes del minuto 3 la lectura es WAIT, sin confianza.
+- A los 3:00 se bloquea UP o DOWN, el lado del modelo, con la confianza al lado. Ya no se muestra WAIT ni ABSTENERSE en esa casilla.
+- La puerta interna sigue midiendo acierto, P&L después de $0.01 e intervalos. El historial puntúa la decisión pública mostrada.
+- LEARN y Política y privacidad dicen que la decisión es la lectura del modelo, no una ventaja demostrada.
+- Se mantienen el botón Acepto fijo y la mesa sin el gráfico.
+
 ## v2.4 — 2027-01-02
 
 - Política y privacidad deja el botón Acepto fijo abajo en cualquier pantalla. El texto se desplaza encima y el botón no queda bajo la barra de navegación.

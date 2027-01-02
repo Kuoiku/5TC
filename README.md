@@ -1,4 +1,4 @@
-# 5TC v2.4 — Mesa BTC a 5 minutos
+# 5TC v2.5 — Mesa BTC a 5 minutos
 
 5TC muestra el mercado Bitcoin Up/Down de cinco minutos de Polymarket. No envía órdenes y no pide wallet.
 
@@ -6,13 +6,13 @@ La pantalla conserva los colores y los indicadores de v1.11. El gráfico Trading
 
 Hay tres formas de usarlo:
 
-- Android: descarga el APK de la [versión 2.4](https://github.com/Kuoiku/5TC/releases/tag/v2.4).
+- Android: descarga el APK de la [versión 2.5](https://github.com/Kuoiku/5TC/releases/tag/v2.5).
 - Windows: descarga el ZIP de esa misma página. Hace falta Microsoft Edge WebView2, que ya viene en Windows 11 y en Windows 10 actualizado.
 - Web: la mesa publicada sigue recogiendo ventanas aunque cierres el navegador.
 
 ## Android
 
-1. En el teléfono, abre la página de la versión 2.4 y descarga `5TC-android-v2.4.apk`.
+1. En el teléfono, abre la página de la versión 2.5 y descarga `5TC-android-v2.5.apk`.
 2. Android puede bloquear la instalación. Entra en Ajustes y permite instalar aplicaciones de esa fuente, por ejemplo el navegador o Archivos. El nombre del menú cambia según el teléfono: “Instalar apps desconocidas” u “Orígenes desconocidos”.
 3. Abre el archivo descargado y pulsa Instalar.
 4. La primera vez, lee Política y privacidad y pulsa Acepto. El botón queda fijo abajo.
@@ -20,7 +20,7 @@ Hay tres formas de usarlo:
 
 ## Windows
 
-1. Descarga `5TC-windows-v2.4.zip`.
+1. Descarga `5TC-windows-v2.5.zip`.
 2. Clic derecho, Extraer todo.
 3. Abre `five_tc.exe`.
 4. Si Windows SmartScreen dice que protegió el equipo, pulsa Más información y luego Ejecutar de todas formas. El aviso sale porque el ejecutable no está firmado con un certificado de pago.
@@ -32,7 +32,7 @@ Hay tres formas de usarlo:
 - El precio en vivo y el price to beat salen de Polymarket y están uno al lado del otro, con el mismo peso.
 - Un punto verde junto a cada precio indica que coincide con Polymarket. Rojo: no coincide o falta el dato.
 - La cuenta atrás llega al cierre de la ventana.
-- La decisión pública no se bloquea antes de 3:00. Hay una sola decisión por ventana. En la mesa, WAIT se muestra como ABSTENERSE, igual que en v1.11. UP o DOWN solo aparecen si la puerta pública está abierta.
+- Antes de 3:00 la lectura es WAIT, sin confianza. Desde 3:00 se bloquea UP o DOWN, el lado del modelo, con la confianza al lado. Esa lectura no es una ventaja demostrada.
 - Si falta un precio o un indicador, la casilla dice sin dato. No se inventa el número.
 - LEARN explica cada panel: qué es, de dónde sale, cómo leerlo y un ejemplo.
 
@@ -42,7 +42,7 @@ Hay tres formas de usarlo:
 - Modelo reentrenado solo con ventanas verificadas por TWAP.
 - Medidas en sombra: TWAP del minuto final, fuente de precio y horizontes de 5, 15 y 60 minutos.
 - Libro guardado desde el minuto 3, post-mortems y aprendizaje continuo.
-- La puerta pública sigue cerrada mientras no haya ventaja demostrada después de la comisión de $0.01 por cada $1.
+- La puerta interna sigue midiendo acierto, P&L después de $0.01 e intervalos. Ya no oculta el UP o DOWN público.
 - `model/pretrained.json` no se sirve como archivo estático.
 
 ## Local

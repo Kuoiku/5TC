@@ -50,12 +50,41 @@ def commit_second(raw: Any) -> int:
 
 
 def should_lock(elapsed: float, chosen: int, ready: bool) -> bool:
-    if elapsed < DEADLINE_S or elapsed >= WINDOW_S:
-        return False
-    if bool(ready) and elapsed >= commit_second(chosen):
-        return True
-    # Si faltan datos, se espera. En el último segundo se bloquea WAIT.
-    return elapsed >= WINDOW_S - 1
+    """Desde el minuto 3 se puede bloquear UP o DOWN. chosen y ready ya no retrasan el lado público."""
+    del chosen, ready
+    return DEADLINE_S <= elapsed < WINDOW_S
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def public_model_decision(
+    p_learned: Any = None,
+    p_market: Any = None,
+    p_physics: Any = None,
+    live: Any = None,
+    beat: Any = None,
+) -> tuple[str | None, float | None]:
+    """Lado público del modelo. None solo si no hay ningún dato usable."""
+    live_n = _finite(live)
+    beat_n = _finite(beat)
+    market_n = _finite(p_market)
+    physics_n = _finite(p_physics)
+    learned_n = _finite(p_learned)
+    if live_n is None and beat_n is None and market_n is None and physics_n is None:
+        return None, None
+    probability = learned_n if learned_n is not None else physics_n if physics_n is not None else market_n
+    if probability is None and live_n is not None and beat_n is not None:
+        probability = 0.5 if live_n >= beat_n else 0.499999
+    if probability is None:
+        return None, None
+    side = "UP" if probability >= 0.5 else "DOWN"
+    return side, confidence_of(probability, side)
 
 
 def confidence_of(p_up: float | None, side: str) -> float | None:

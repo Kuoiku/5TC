@@ -107,19 +107,14 @@ class LiveDesk {
     final p = predict(weights, features(row), market, seen);
     final prefs = await SharedPreferences.getInstance();
     final key = 'lock-$start';
-    var locked = prefs.getBool(key) ?? false;
     var decision = prefs.getString('$key-side') ?? 'WAIT';
+    var locked = (prefs.getBool(key) ?? false) && (decision == 'UP' || decision == 'DOWN');
     double? confidence = prefs.getDouble('$key-conf');
-    final ready = modelOk && beat != null && live != null && usableAsk(askUp) && usableAsk(askDown);
     final shadow = sideIfEdge(p, askUp, askDown, seen) ?? 'WAIT';
-    if (!locked && shouldLock(elapsed.toDouble(), 180, ready)) {
-      final gate = evaluateGate(_resolved);
-      decision = gate['gateOpen'] == true && ready ? shadow : 'WAIT';
-      if (decision == 'WAIT' && ready) {
-        decision = await _ideaDecision(live, beat, askUp, askDown);
-      }
-      if (decision != 'UP' && decision != 'DOWN') decision = 'WAIT';
-      confidence = decision == 'WAIT' ? null : confidenceOf(p, decision);
+    final picked = publicModelDecision(pLearned: modelOk ? p : null, pMarket: market, live: live, beat: beat);
+    if (!locked && shouldLock(elapsed.toDouble(), 180, true) && picked.side != null) {
+      decision = picked.side!;
+      confidence = picked.confidence;
       locked = true;
       await prefs.setBool(key, true);
       await prefs.setString('$key-side', decision);

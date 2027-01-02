@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chooseTiming, commitSecond, pagePrice, postmortem, pricesMatch, shouldLock } from "../lib/decide.mjs";
+import { chooseTiming, commitSecond, pagePrice, postmortem, pricesMatch, publicModelDecision, shouldLock } from "../lib/decide.mjs";
 
 assert.equal(pagePrice(49173.65749705389), "$49,173.66");
 assert.equal(pagePrice(49188.303121852405), "$49,188.30");
@@ -7,8 +7,12 @@ assert.equal(pricesMatch(49176.59060472747, 49176.59060472747), true);
 assert.equal(shouldLock(40, 180, true), false);
 assert.equal(shouldLock(179, 180, true), false);
 assert.equal(shouldLock(180, 180, true), true);
-assert.equal(shouldLock(180, 180, false), false);
+assert.equal(shouldLock(180, 180, false), true);
 assert.equal(shouldLock(299, 180, false), true);
+assert.deepEqual(publicModelDecision(0.62, 0.55, 0.51, 101, 100), { side: "UP", confidence: 0.62 });
+assert.equal(publicModelDecision(0.41, 0.55, 0.51, 99, 100).side, "DOWN");
+assert.equal(publicModelDecision(null, null, null, 101, 100).side, "UP");
+assert.equal(publicModelDecision(null, null, null, null, null).side, null);
 assert.equal(shouldLock(300, 180, true), false);
 assert.equal(commitSecond(60), 180);
 

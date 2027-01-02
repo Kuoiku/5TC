@@ -23,6 +23,9 @@ void main() {
       expect(shouldLock(180, 180, true), row['shouldLock180']);
       expect(readingNow(elapsed: 300, locked: true, decision: 'UP'), 'WAIT');
       expect(readingNow(elapsed: 179, locked: true, decision: 'UP'), 'WAIT');
+      expect(readingNow(elapsed: 180, locked: true, decision: 'UP'), 'UP');
+      expect(readingNow(elapsed: 180, locked: true, decision: 'DOWN'), 'DOWN');
+      expect(publicModelDecision(pLearned: p, pMarket: row['market'], live: 101, beat: 100).side, p >= 0.5 ? 'UP' : 'DOWN');
     }
   });
 

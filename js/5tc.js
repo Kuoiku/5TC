@@ -817,9 +817,11 @@
     if ($('decisionLock')) {
       $('decisionLock').textContent = action === 'WAIT'
         ? 'WAIT'
+        : action === 'sin dato'
+        ? 'sin dato'
         : locked
         ? 'Bloqueada · ' + (board.decisionAt || '') + ' · ask UP ' + centsTick(board.askUp) + ' · ask DOWN ' + centsTick(board.askDown) + ' · price to beat ' + (valid(board.priceToBeat) ? money(board.priceToBeat, 2) : 'sin dato') + ' · precio ' + (valid(board.livePrice) ? money(board.livePrice, 2) : 'sin dato') + '. No cambia.'
-        : 'Pendiente. No se decide antes de 3:00. Van ' + Math.max(0, Math.floor((marketNowMs() / 1000) - Math.floor(marketNowMs() / 300000) * 300)) + ' s. Desde 3:00 se bloquea una sola decisión y ya no cambia.';
+        : 'WAIT';
     }
     $('decisionEv').textContent = valid(model.pUp)
       ? 'P(UP) experimental: ' + (model.pUp * 100).toFixed(1) + '% · P(DOWN): ' + ((1 - model.pUp) * 100).toFixed(1) + '%. Barrera ' + (model.official ? 'oficial Gamma / Chainlink TWAP' : 'todavía no oficial') + '. Precio actual: TWAP Chainlink público de Polymarket.'
@@ -904,7 +906,7 @@
     }
     if ($('modelCalibration')) {
       const filledModel = (model.calibration || []).filter(b => b.n);
-      const gate = model.gateOpen ? 'Umbral cumplido; la página sigue sin enviar órdenes.' : ((model.gateReasons && model.gateReasons[0]) || 'ABSTENERSE hasta muestra suficiente.');
+      const gate = model.gateOpen ? 'Umbral interno cumplido; la decisión pública sigue siendo la lectura del modelo.' : ((model.gateReasons && model.gateReasons[0]) || 'La puerta interna sigue midiendo la muestra.');
       $('modelCalibration').textContent = (filledModel.length
         ? 'Calibración: ' + filledModel.map(b => b.bucket + ' n=' + b.n + ' pred ' + (b.meanPredicted * 100).toFixed(0) + '% obs ' + (b.observedUp * 100).toFixed(0) + '%').join(' · ')
         : 'Calibración del modelo: todavía no hay ventanas aprendidas.') + ' · ' + gate;
