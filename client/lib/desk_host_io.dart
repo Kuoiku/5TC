@@ -83,7 +83,7 @@ Future<void> _api(HttpRequest request) async {
   var status = 200;
   try {
     if (path == '/api/health') {
-      body = {'ok': true, 'app': '5TC', 'version': '2.1', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
+      body = {'ok': true, 'app': '5TC', 'version': '2.3', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
     } else if (path == '/api/twap') {
       body = await _twap();
     } else if (path == '/api/polymarket') {
@@ -242,6 +242,7 @@ Future<Map<String, dynamic>> _paper() async {
       'updatedAt': null,
     },
     'board': {
+      'windowStart': start,
       'locked': locked,
       'decision': locked ? decision : 'WAIT',
       'decisionAt': locked ? DateTime.now().toUtc().toIso8601String() : null,

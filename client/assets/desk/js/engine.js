@@ -386,10 +386,24 @@
     return nowSec - last[0] <= maxAgeSec;
   }
 
+  function windowReading(nowMs, board) {
+    const start = windowStartSec(nowMs);
+    if (!board || Number(board.windowStart) !== start) {
+      return {action: 'WAIT', confidence: null, current: false};
+    }
+    const locked = !!board.locked;
+    if (locked && (board.decision === 'UP' || board.decision === 'DOWN')) {
+      const confidence = Number(board.confidence);
+      return {action: board.decision, confidence: Number.isFinite(confidence) ? confidence : null, current: true};
+    }
+    if (!locked) return {action: 'PENDIENTE', confidence: null, current: true};
+    return {action: 'ABSTENERSE', confidence: null, current: true};
+  }
+
   root.FiveTC = {
     WEIGHTS, THRESHOLD, MIN_COVERAGE, EMA_ATR_SCALE, MOMENTUM_BARS, MOMENTUM_SCALE,
     MIN_FLOW_NOTIONAL, MIN_BOOK_DEPTH_USD, MAX_SPREAD, EXPENSIVE_ASK, MAX_QUOTE_AGE_MS, MIN_SECONDS_LEFT,
     closedRows, windowStartSec, polymarketSlug, emaTrendUnit, volumeConfirmation, flowFromTrades, createFlowWindow, bookUnit,
-    computeBias, marketMicro, decide, feeLabel, probUp, feeCost, tradeEvaluation, parseGdeltDate, candleFresh
+    computeBias, marketMicro, decide, feeLabel, probUp, feeCost, tradeEvaluation, parseGdeltDate, candleFresh, windowReading
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -3,7 +3,7 @@ name: Release 5TC
 on:
   push:
     tags:
-      - "v2.1"
+      - "v2.3"
   workflow_dispatch:
 
 permissions:
@@ -49,11 +49,11 @@ jobs:
           flutter build windows --release
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.1.zip
+        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.3.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: 5TC-windows-v2.1.zip
+          path: 5TC-windows-v2.3.zip
 
   release:
     needs: [android, windows]
@@ -66,15 +66,16 @@ jobs:
         with:
           name: windows
       - name: Rename APK
-        run: mv app-release.apk 5TC-android-v2.1.apk
+        run: mv app-release.apk 5TC-android-v2.3.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1
-          name: 5TC v2.1
+          tag_name: v2.3
+          name: 5TC v2.3
           files: |
-            5TC-android-v2.1.apk
-            5TC-windows-v2.1.zip
+            5TC-android-v2.3.apk
+            5TC-windows-v2.3.zip
           body: |
-            5TC v2.1. Vuelve la mesa de v1.11. Descarga el APK para Android o el ZIP para Windows.
+            5TC v2.3. La mesa de v1.11, con el punto de coincidencia, los avisos en Política y privacidad, la confianza solo junto a UP o DOWN, y WAIT al cierre de cada ventana.
+            Descarga el APK para Android o el ZIP para Windows.
             En Android hay que permitir instalar apps de origen desconocido.
             En Windows hace falta Microsoft Edge WebView2. SmartScreen puede avisar porque el ejecutable no está firmado: Más información, luego Ejecutar de todas formas.

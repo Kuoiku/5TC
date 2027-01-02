@@ -1,5 +1,13 @@
 # 5TC — CHANGELOG
 
+## v2.3 — 2027-01-02
+
+- La mesa de v2.1 se mantiene. El aviso de geobloqueo y la línea de comprobación salen del escritorio.
+- Un punto verde indica que el precio en vivo o el price to beat coincide con Polymarket. Rojo: no coincide o falta el dato. La comparación sigue por dentro.
+- Los avisos quedan en Política y privacidad, que se acepta una vez en cada aparato.
+- La confianza solo aparece junto a UP o DOWN.
+- Al cerrar cada ventana de cinco minutos, la lectura vuelve a WAIT en ese instante.
+
 ## v2.1 — 2027-01-01
 
 - Vuelve la mesa de v1.11 en la web, el APK y el EXE: mismos paneles, indicadores, gráfico y colores.

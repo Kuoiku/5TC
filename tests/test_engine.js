@@ -28,6 +28,12 @@ function flatRows(n, close, vol, lastClose, lastVol) {
 
 assert.strictEqual(F.closedRows([[1000, 1, 1, 1, 1, 1], [1060, 1, 1, 1, 1, 1]], 60, 1060).length, 1);
 assert.strictEqual(F.windowStartSec(599999), 300);
+const lockedUp = {windowStart: 300, locked: true, decision: 'UP', confidence: 0.62};
+assert.deepStrictEqual(F.windowReading(599999, lockedUp), {action: 'UP', confidence: 0.62, current: true});
+assert.deepStrictEqual(F.windowReading(600000, lockedUp), {action: 'WAIT', confidence: null, current: false});
+assert.deepStrictEqual(F.windowReading(600001, lockedUp), {action: 'WAIT', confidence: null, current: false});
+assert.deepStrictEqual(F.windowReading(450000, {windowStart: 300, locked: true, decision: 'WAIT', confidence: 0.4}), {action: 'ABSTENERSE', confidence: null, current: true});
+assert.deepStrictEqual(F.windowReading(450000, {windowStart: 300, locked: false, decision: 'WAIT', confidence: null}), {action: 'PENDIENTE', confidence: null, current: true});
 assert.strictEqual(F.polymarketSlug(300000), 'btc-updown-5m-300');
 assert.strictEqual(F.windowStartSec(1_700_000_123_000), Math.floor(1_700_000_123_000 / 300000) * 300);
 

@@ -1,6 +1,6 @@
 {
   "private": true,
-  "version": "2.1.0",
+  "version": "2.3.0",
   "description": "5TC: mesa de lectura BTC Up/Down de cinco minutos. Local con Python; publicación con Next.",
   "scripts": {
     "dev": "node scripts/sync-public.mjs && next dev --hostname 127.0.0.1 --port 3000",

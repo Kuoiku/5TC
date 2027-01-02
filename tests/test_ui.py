@@ -25,12 +25,22 @@ class UITests(unittest.TestCase):
             "Política y privacidad",
             "Acepto y entro",
             "LEARN",
-            "Comprobación Polymarket",
+            "liveMatchDot",
+            "beatMatchDot",
             "$0.01 por cada $1",
         ):
             self.assertIn(needle, html)
         self.assertIn("price-pair", html)
         self.assertNotIn("client/build/web", html)
+        self.assertNotIn("Comprobación Polymarket", html)
+        self.assertNotIn("Polymarket restringe operar", html)
+        self.assertNotIn("geoBanner", html)
+        policy = html.split('id="policyGate"', 1)[1].split('class="app-shell"', 1)[0]
+        self.assertIn("No envía órdenes", policy)
+        self.assertIn("Estados Unidos", policy)
+        desk = html.split('class="app-shell"', 1)[1].split('id="learn"', 1)[0]
+        self.assertNotIn("Solo lectura", desk)
+        self.assertNotIn("recomendación de compra", desk)
 
     def test_missing_values_are_labeled(self):
         script = (ROOT / "js/5tc.js").read_text(encoding="utf-8")
@@ -45,7 +55,7 @@ class UITests(unittest.TestCase):
         self.assertNotIn("client\" / \"build\" / \"web", server)
 
     def test_version_file(self):
-        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.1")
+        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.3")
 
 
 if __name__ == "__main__":
