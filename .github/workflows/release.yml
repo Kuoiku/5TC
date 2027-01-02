@@ -3,7 +3,7 @@ name: Release 5TC
 on:
   push:
     tags:
-      - "v2.6.1"
+      - "v2.7"
   workflow_dispatch:
 
 permissions:
@@ -49,11 +49,11 @@ jobs:
           flutter build windows --release
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.6.1.zip
+        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.7.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: 5TC-windows-v2.6.1.zip
+          path: 5TC-windows-v2.7.zip
 
   source:
     runs-on: ubuntu-latest
@@ -61,13 +61,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Source zip
         run: |
-          git archive --format=zip --output=5TC-v2.6.1-source.zip HEAD
-          unzip -l 5TC-v2.6.1-source.zip | grep -E '(^|/)\.env$' && exit 1 || true
-          unzip -l 5TC-v2.6.1-source.zip | grep -F '.env.example'
+          git archive --format=zip --output=5TC-v2.7-source.zip HEAD
+          unzip -l 5TC-v2.7-source.zip | grep -E '(^|/)\.env$' && exit 1 || true
+          unzip -l 5TC-v2.7-source.zip | grep -F '.env.example'
+          unzip -p 5TC-v2.7-source.zip VERSION.txt | grep -F '5TC_V2.7'
       - uses: actions/upload-artifact@v4
         with:
           name: source
-          path: 5TC-v2.6.1-source.zip
+          path: 5TC-v2.7-source.zip
 
   release:
     needs: [android, windows, source]
@@ -83,17 +84,17 @@ jobs:
         with:
           name: source
       - name: Rename APK
-        run: mv app-release.apk 5TC-android-v2.6.1.apk
+        run: mv app-release.apk 5TC-android-v2.7.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.1
-          name: 5TC v2.6.1
+          tag_name: v2.7
+          name: 5TC v2.7
           files: |
-            5TC-android-v2.6.1.apk
-            5TC-windows-v2.6.1.zip
-            5TC-v2.6.1-source.zip
+            5TC-android-v2.7.apk
+            5TC-windows-v2.7.zip
+            5TC-v2.7-source.zip
           body: |
-            5TC v2.6.1. Si el lado es muy claro, la decisión puede bloquearse antes de 3:00, marcada como anticipada. Si no, se bloquea a los 3:00 como antes.
+            5TC v2.7. El historial y el papel se conservan al cerrar la app. El interruptor BG deja la recogida en segundo plano. Cada 5 ventanas cerradas se prueba un aprendizaje, y el modelo solo cambia si el holdout no empeora.
             Descarga el APK para Android, el ZIP para Windows o el código fuente.
             En Android hay que permitir instalar apps de origen desconocido.
             En Windows hace falta Microsoft Edge WebView2. SmartScreen puede avisar porque el ejecutable no está firmado: Más información, luego Ejecutar de todas formas.

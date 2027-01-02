@@ -2,16 +2,19 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'book_store.dart';
+import 'desk_store.dart';
 import 'paper_stats.dart';
 import 'poly_prices.dart';
 
 import 'package:five_tc_brain/decide.dart';
 import 'package:five_tc_brain/gate.dart';
 import 'package:five_tc_brain/learn.dart';
+import 'package:five_tc_brain/learn_cycle.dart';
 import 'package:five_tc_brain/model.dart';
 import 'package:five_tc_brain/postmortem.dart';
 import 'package:five_tc_brain/shadow.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -28,6 +31,13 @@ class LiveDesk {
   int? _bookSecond;
   Map<String, dynamic>? _lockSnap;
   bool _clockBusy = false;
+  bool _learnBusy = false;
+  List<Map<String, dynamic>> holdout = [];
+  Map<String, dynamic>? lastCycle;
+  List<Map<String, dynamic>> versions = [];
+  bool firstCycleDone = false;
+  int analyzedThrough = 0;
+  bool backgroundOn = false;
 
   Future<void> loadModel(String jsonText, String sidecar) async {
     final loaded = loadPretrained(jsonText, sidecar);
@@ -41,8 +51,9 @@ class LiveDesk {
     weights = loaded.weights;
     seen = loaded.windowsLearned;
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString('learnedWeights');
-    final savedSeen = prefs.getInt('learnedSeen');
+    final store = await loadDeskStore();
+    final saved = store['weights'] is List ? jsonEncode(store['weights']) : prefs.getString('learnedWeights');
+    final savedSeen = store['seen'] is num ? (store['seen'] as num).toInt() : prefs.getInt('learnedSeen');
     if (saved != null && savedSeen != null && savedSeen >= seen) {
       final parsed = jsonDecode(saved);
       if (parsed is List && parsed.length == 4) {
@@ -50,7 +61,8 @@ class LiveDesk {
         seen = savedSeen;
       }
     }
-    final raw = prefs.getString('resolvedWindows');
+    final storedRows = store['resolved'];
+    final raw = storedRows is List ? jsonEncode(storedRows) : prefs.getString('resolvedWindows');
     if (raw != null) {
       final parsed = jsonDecode(raw);
       if (parsed is List) {
@@ -59,7 +71,61 @@ class LiveDesk {
           ..addAll(parsed.whereType<Map>().map((item) => Map<String, dynamic>.from(item)));
       }
     }
+    firstCycleDone = store['firstCycleDone'] == true;
+    analyzedThrough = store['analyzedThrough'] is num ? (store['analyzedThrough'] as num).toInt() : 0;
+    backgroundOn = store['background'] == true;
+    if (store['lastCycle'] is Map) lastCycle = Map<String, dynamic>.from(store['lastCycle'] as Map);
+    if (store['versions'] is List) {
+      versions = (store['versions'] as List).whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    }
+    final locks = store['locks'];
+    if (locks is Map) {
+      for (final entry in locks.entries) {
+        final key = entry.key.toString();
+        final value = entry.value;
+        if (value is bool) await prefs.setBool(key, value);
+        if (value is String) await prefs.setString(key, value);
+        if (value is int) await prefs.setInt(key, value);
+        if (value is double) await prefs.setDouble(key, value);
+        if (value is num && value is! int && value is! double) await prefs.setDouble(key, value.toDouble());
+      }
+    }
+    try {
+      holdout = parseHoldout(await rootBundle.loadString('assets/holdout.json'));
+    } catch (_) {
+      holdout = [];
+    }
+    await persistDesk();
   }
+
+  Future<void> persistDesk() async {
+    final prefs = await SharedPreferences.getInstance();
+    final locks = <String, dynamic>{};
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith('lock-') || key == 'windows') locks[key] = prefs.get(key);
+    }
+    await saveDeskStore({
+      'resolved': _resolved,
+      'weights': weights,
+      'seen': seen,
+      'firstCycleDone': firstCycleDone,
+      'analyzedThrough': analyzedThrough,
+      'background': backgroundOn,
+      'lastCycle': lastCycle,
+      'versions': versions,
+      'locks': locks,
+      'paper': {
+        'resolved': _resolved.length,
+        'pnl': paperPnlPerShare(_resolved),
+      },
+    });
+    await prefs.setString('resolvedWindows', jsonEncode(_resolved));
+    await prefs.setString('learnedWeights', jsonEncode(weights));
+    await prefs.setInt('learnedSeen', seen);
+    await prefs.setInt('windows', _resolved.length);
+  }
+
+  String learnLine() => cycleLine(lastCycle);
 
   final Map<int, int> _priceBackfillAt = {};
 
@@ -87,10 +153,7 @@ class LiveDesk {
         changed = true;
       }
     }
-    if (changed) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('resolvedWindows', jsonEncode(_resolved));
-    }
+    if (changed) await persistDesk();
   }
 
   List<Map<String, dynamic>> resolvedRows() => List<Map<String, dynamic>>.from(_resolved);
@@ -205,6 +268,7 @@ class LiveDesk {
       await prefs.setInt('$key-elapsed', elapsed);
       if (beat != null) await prefs.setDouble('$key-beat', beat);
       if (live != null) await prefs.setDouble('$key-live', live);
+      await persistDesk();
     }
     if (locked) {
       if (beat != null && prefs.getDouble('$key-beat') == null) await prefs.setDouble('$key-beat', beat);
@@ -276,6 +340,7 @@ class LiveDesk {
       await prefs.setInt('$key-elapsed', elapsed.floor());
       if (snap['beat'] is num) await prefs.setDouble('$key-beat', (snap['beat'] as num).toDouble());
       if (snap['live'] is num) await prefs.setDouble('$key-live', (snap['live'] as num).toDouble());
+      await persistDesk();
     } finally {
       _clockBusy = false;
     }
@@ -283,11 +348,47 @@ class LiveDesk {
 
   Future<void> _resolvePrevious(int currentStart) async {
     final prefs = await SharedPreferences.getInstance();
-    final previous = currentStart - 300;
+    final known = <int>{
+      for (final row in _resolved)
+        if (row['windowStart'] is num) (row['windowStart'] as num).toInt(),
+    };
+    var cursor = known.isEmpty ? currentStart - 300 : (known.reduce(max) + 300);
+    if (cursor > currentStart - 300) cursor = currentStart - 300;
+    var budget = 6;
+    while (cursor < currentStart && budget > 0) {
+      if (!known.contains(cursor)) {
+        final done = await _resolveWindow(cursor, prefs);
+        if (!done) break;
+        known.add(cursor);
+        budget -= 1;
+      }
+      cursor += 300;
+    }
+    await persistDesk();
+    await maybeLearn();
+  }
+
+  Future<bool> _resolveWindow(int previous, SharedPreferences prefs) async {
     final key = 'lock-$previous';
-    if (prefs.getBool(key) != true || prefs.getBool('$key-resolved') == true) return;
+    if (prefs.getBool('$key-resolved') == true) return true;
+    final locked = prefs.getBool(key) == true;
     final outcome = await _outcome(previous);
-    if (outcome == null) return;
+    if (outcome == null) return false;
+    if (!locked) {
+      final closed = await _poly.closedPrices(previous);
+      _resolved.add({
+        'outcome': outcome,
+        'decision': 'ABSTENERSE',
+        'missed': true,
+        'why': 'Ventana cerrada sin decisión. Resultado $outcome.',
+        'windowStart': previous,
+        'price_to_beat': closed.$1,
+        'final_price': closed.$2,
+        'verdict': 'abstain-miss',
+      });
+      await prefs.setBool('$key-resolved', true);
+      return true;
+    }
     final shadow = prefs.getString('$key-shadow') ?? 'WAIT';
     final p = prefs.getDouble('$key-p');
     final market = prefs.getDouble('$key-mkt');
@@ -309,10 +410,7 @@ class LiveDesk {
       'window_start': previous,
       'recorded_at': DateTime.fromMillisecondsSinceEpoch((previous + (prefs.getInt('$key-elapsed') ?? 180)) * 1000, isUtc: true).toIso8601String(),
     };
-    if (p != null) {
-      weights = adjustAfterResult(weights, features(row), market, outcome == 'UP' ? 1.0 : 0.0, seen, report['verdict'].toString());
-      seen += 1;
-    }
+    final feats = features(row);
     _resolved.add({
       'outcome': outcome,
       'p_learned': p,
@@ -336,15 +434,88 @@ class LiveDesk {
           ? 'Post-mortem ${report['verdict']}. Resultado $outcome. Bloqueo anticipado a ${_clock(prefs.getInt('$key-elapsed'))}.'
           : 'Post-mortem ${report['verdict']}. Resultado $outcome. Bloqueo en el minuto 3.',
       'windowStart': previous,
+      'window_start': previous,
       'price_to_beat': beat,
       'spot': liveAtDecision,
+      'p_up': p,
+      'features': feats,
       'final_price': finalPrice,
+      'missed': false,
     });
     await prefs.setBool('$key-resolved', true);
-    await prefs.setInt('windows', _resolved.length);
-    await prefs.setString('resolvedWindows', jsonEncode(_resolved));
-    await prefs.setString('learnedWeights', jsonEncode(weights));
-    await prefs.setInt('learnedSeen', seen);
+    return true;
+  }
+
+  Future<void> maybeLearn() async {
+    if (_learnBusy || kIsWeb) return;
+    final closed = _resolved.where((row) => row['outcome'] == 'UP' || row['outcome'] == 'DOWN').toList();
+    if (closed.isEmpty) return;
+    final fresh = closed.where((row) {
+      final start = row['windowStart'] ?? row['window_start'];
+      return start is num && start.toInt() > analyzedThrough;
+    }).toList();
+    if (firstCycleDone && fresh.length < batchSize) return;
+    _learnBusy = true;
+    try {
+      final liveRows = closed.map((row) {
+        final copy = Map<String, dynamic>.from(row);
+        copy['window_start'] = row['windowStart'] ?? row['window_start'];
+        copy['p_market'] = row['p_market'];
+        return copy;
+      }).toList();
+      final result = runCycle(
+        weights: weights,
+        seen: seen,
+        liveRows: liveRows,
+        holdoutRows: holdout,
+        first: !firstCycleDone,
+      );
+      if (firstCycleDone) {
+        result['windowsAnalyzed'] = fresh.length;
+        result['analysis'] = analyzeWindows(
+          fresh.map((row) {
+            final copy = Map<String, dynamic>.from(row);
+            copy['window_start'] = row['windowStart'] ?? row['window_start'];
+            return copy;
+          }).toList(),
+          weights,
+        );
+      }
+      versions.add({
+        'at': result['at'],
+        'accepted': result['accepted'],
+        'weights': result['candidateWeights'],
+        'seen': result['candidateSeen'],
+      });
+      if (versions.length > 20) versions.removeRange(0, versions.length - 20);
+      if (result['accepted'] == true) {
+        weights = (result['weights'] as List).map((item) => (item as num).toDouble()).toList();
+        seen = result['seen'] as int;
+      }
+      final stored = Map<String, dynamic>.from(result)
+        ..remove('weights')
+        ..remove('candidateWeights')
+        ..remove('previousWeights');
+      lastCycle = stored;
+      firstCycleDone = true;
+      final starts = closed.map((row) => row['windowStart'] ?? row['window_start']).whereType<num>().map((item) => item.toInt());
+      if (starts.isNotEmpty) analyzedThrough = starts.reduce(max);
+      await persistDesk();
+    } finally {
+      _learnBusy = false;
+    }
+  }
+
+  bool rollbackModel() {
+    final accepted = versions.where((item) => item['accepted'] == true).toList();
+    if (accepted.length < 2) return false;
+    final previous = accepted[accepted.length - 2];
+    final saved = previous['weights'];
+    if (saved is! List || saved.length != 4) return false;
+    weights = saved.map((item) => (item as num).toDouble()).toList();
+    seen = previous['seen'] is num ? (previous['seen'] as num).toInt() : seen;
+    persistDesk();
+    return true;
   }
 
   Future<void> _storeBook(int start, int elapsed, Map<String, dynamic> book) async {

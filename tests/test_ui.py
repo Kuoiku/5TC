@@ -58,7 +58,7 @@ class UITests(unittest.TestCase):
         self.assertNotIn("client\" / \"build\" / \"web", server)
 
     def test_version_file(self):
-        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.6.1")
+        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.7")
         self.assertNotIn("la lectura pública es WAIT", html := (ROOT / "index.html").read_text(encoding="utf-8"))
         self.assertIn("lectura del modelo", html)
         css = (ROOT / "css/5tc.css").read_text(encoding="utf-8")
@@ -67,6 +67,9 @@ class UITests(unittest.TestCase):
         script = (ROOT / "js/5tc.js").read_text(encoding="utf-8")
         self.assertNotIn("loadTradingView", script)
         self.assertNotIn("chartLast", script)
+        self.assertIn("bgToggle", html)
+        self.assertIn("learnCycle", html)
+        self.assertIn("En la web solo funciona mientras la pestaña esté abierta.", html)
         self.assertIn("paintDecisionCard", script)
         self.assertIn("windowMovePct", script)
         self.assertIn("change24h", html)

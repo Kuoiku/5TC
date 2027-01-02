@@ -1,4 +1,4 @@
-# 5TC v2.6.1 — Mesa BTC a 5 minutos
+# 5TC v2.7 — Mesa BTC a 5 minutos
 
 5TC muestra el mercado Bitcoin Up/Down de cinco minutos de Polymarket. No envía órdenes y no pide wallet.
 
@@ -6,26 +6,28 @@ La pantalla conserva los colores y los indicadores de v1.11. El gráfico Trading
 
 Hay tres formas de usarlo:
 
-- Android: descarga el APK de la [versión 2.6.1](https://github.com/Kuoiku/5TC/releases/tag/v2.6.1).
+- Android: descarga el APK de la [versión 2.7](https://github.com/Kuoiku/5TC/releases/tag/v2.7).
 - Windows: descarga el ZIP de esa misma página. Hace falta Microsoft Edge WebView2, que ya viene en Windows 11 y en Windows 10 actualizado.
-- Web: la mesa publicada sigue recogiendo ventanas aunque cierres el navegador.
+- Web: la mesa publicada sigue recogiendo ventanas aunque cierres el navegador. El interruptor BG de la página solo mantiene la lectura mientras la pestaña esté abierta.
 
 ## Android
 
-1. En el teléfono, abre la página de la versión 2.6.1 y descarga `5TC-android-v2.6.1.apk`.
+1. En el teléfono, abre la página de la versión 2.7 y descarga `5TC-android-v2.7.apk`.
 2. Android puede bloquear la instalación. Entra en Ajustes y permite instalar aplicaciones de esa fuente, por ejemplo el navegador o Archivos. El nombre del menú cambia según el teléfono: “Instalar apps desconocidas” u “Orígenes desconocidos”.
 3. Abre el archivo descargado y pulsa Instalar.
 4. La primera vez, lee Política y privacidad y pulsa Acepto. El botón queda fijo abajo.
-5. La recogida de datos funciona mientras la app está abierta. Si cierras la app, Android detiene esa recogida. No hay un servicio en primer plano.
+5. El historial, el papel y el aprendizaje quedan guardados en el teléfono. Cerrar y volver a abrir la app no los borra.
+6. El interruptor BG, arriba a la derecha, viene apagado. Encendido, Android muestra un aviso fijo y la app sigue recogiendo ventanas aunque la cierres o la minimices. Puede pedir permiso de notificaciones y de batería. Apagado, al cerrar la app no queda nada corriendo.
 
 ## Windows
 
-1. Descarga `5TC-windows-v2.6.1.zip`.
+1. Descarga `5TC-windows-v2.7.zip`.
 2. Clic derecho, Extraer todo.
 3. Abre `five_tc.exe`.
 4. Si Windows SmartScreen dice que protegió el equipo, pulsa Más información y luego Ejecutar de todas formas. El aviso sale porque el ejecutable no está firmado con un certificado de pago.
 5. Acepta la política la primera vez.
-6. En Windows la app puede quedarse abierta y seguir leyendo el mercado.
+6. El historial, el papel y el aprendizaje quedan guardados en el equipo. Cerrar y volver a abrir la app no los borra.
+7. Con BG encendido, cerrar la ventana deja 5TC en la bandeja y sigue recogiendo ventanas. Con BG apagado, cerrar la ventana termina la app.
 
 ## Cómo leer la mesa
 

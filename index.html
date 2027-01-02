@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/5tc.css?v=2.6.1">
+  <link rel="stylesheet" href="/css/5tc.css?v=2.7">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
@@ -54,6 +54,7 @@
         <div class="top-brand"><strong>5TC</strong><span>BITCOIN FIVE-MINUTE DESK</span></div>
         <div class="top-center"><span class="market-symbol"><i class="btc-coin">₿</i> BTC / USDT</span><span class="market-tag">SPOT · BINANCE</span></div>
         <div class="top-right">
+          <button class="bg-toggle" id="bgToggle" type="button" aria-pressed="false" title="Segundo plano apagado. En la web solo funciona mientras la pestaña esté abierta.">BG OFF</button>
           <span id="feedState" class="feed-state"><i class="pulse"></i><b>CONNECTING</b></span>
           <span class="utc-clock" id="localClock">--:--:--</span>
           <button class="icon-button" id="refreshBtn" title="Actualizar datos" aria-label="Actualizar datos"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3"/></svg></button>
@@ -132,6 +133,7 @@
             <div class="paper-actions"><a id="paperCsv" href="/api/paper.csv">EXPORTAR CSV</a></div>
             <div class="history-panel" id="historyPanel">
               <div class="model-kicker">HISTORIAL Y LECCIONES</div>
+              <div class="paper-line" id="learnCycle">Último ciclo: todavía no hay un ciclo de aprendizaje.</div>
               <div class="paper-line" id="lessonSummary">Lecciones: todavía no hay ventanas con post-mortem.</div>
               <div class="history-list" id="historyList"><div class="paper-line">Historial: esperando ventanas resueltas.</div></div>
             </div>
@@ -391,7 +393,7 @@
       </section>
 
       <footer class="footer-bar">
-        <div class="footer-brand"><b>5TC</b><span>v2.6.1</span></div>
+        <div class="footer-brand"><b>5TC</b><span>v2.7</span></div>
         <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><span class="footer-feedback"><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><span id="windowCountBadge" class="window-count" title="Ventanas recolectadas">sin dato</span></span><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
       </footer>
     </main>
@@ -446,9 +448,9 @@
     </section>
   </div>
 
-  <script src="/js/indicators.js?v=2.6.1"></script>
-  <script src="/js/engine.js?v=2.6.1"></script>
-  <script src="/js/5tc.js?v=2.6.1"></script>
+  <script src="/js/indicators.js?v=2.7"></script>
+  <script src="/js/engine.js?v=2.7"></script>
+  <script src="/js/5tc.js?v=2.7"></script>
   <script>
     (function () {
       try {

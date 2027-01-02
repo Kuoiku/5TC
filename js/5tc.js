@@ -14,6 +14,7 @@
     twap: null, twapAt: 0, lastLive: null, lastLiveWindow: 0, lastBeat: null, lastBeatWindow: 0, twapRetry: null, geoblock: null, paper: null, depthAt: 0, futuresAt: 0,
     wsAttempt: 0, clob: null, clobGen: 0, clobState: 'off', clobAt: 0, clobTimer: null, clobAttempt: 0,
     clockStarted: false, clockWorker: null, clockSecond: '',
+    backgroundOn: false, backgroundPlatform: 'web',
     flow: null, macroAt: 0, authMode: 'password',
     livePaint: false, polyPaint: false, tvStarted: false, newsTries: 0,
     polyBusy: null, polyBusyStart: 0, clobKey: ''
@@ -994,6 +995,9 @@
     }
     if ($('modelUpdated')) $('modelUpdated').textContent = 'Última actualización: ' + (model.updatedAt || 'sin dato') + (valid(model.brier) ? ' · Brier modelo ' + model.brier.toFixed(3) : '') + (valid(model.marketBrier) ? ' · Brier mercado ' + model.marketBrier.toFixed(3) : '') + (model.modelHash ? ' · modelo ' + String(model.modelHash).slice(0, 12) : '');
     const board = p.board || {};
+    if ($('learnCycle')) {
+      $('learnCycle').textContent = board.learnLine || 'Último ciclo: todavía no hay un ciclo de aprendizaje.';
+    }
     if ($('lessonSummary')) {
       const lessons = board.lessons || [];
       const timing = board.timing && board.timing.reason ? String(board.timing.reason).replace('Se espera a 90 s, o a 180 s si faltan datos.', 'No se decide antes de 180 s.') : '';
@@ -1107,39 +1111,85 @@
   function renderAll() {
     renderTicker(); renderTimeframes(); renderIndicators(); renderRangeAndFlow(); computeSignal(); renderConnection();
   }
+  function backgroundActive() {
+    return !document.hidden || state.backgroundOn;
+  }
+  function paintBackgroundToggle() {
+    const button = $('bgToggle');
+    if (!button) return;
+    button.classList.toggle('on', state.backgroundOn);
+    button.setAttribute('aria-pressed', state.backgroundOn ? 'true' : 'false');
+    button.textContent = state.backgroundOn ? 'BG ON' : 'BG OFF';
+    if (state.backgroundPlatform === 'web') {
+      button.title = 'En la web solo funciona mientras la pestaña esté abierta.';
+    } else if (state.backgroundPlatform === 'android') {
+      button.title = state.backgroundOn
+        ? 'Segundo plano encendido. Sigue recogiendo ventanas con la app cerrada o minimizada.'
+        : 'Segundo plano apagado. Al cerrar la app no queda nada corriendo.';
+    } else {
+      button.title = state.backgroundOn
+        ? 'Segundo plano encendido. La app sigue en la bandeja y recoge ventanas.'
+        : 'Segundo plano apagado. Al cerrar la ventana no queda nada corriendo.';
+    }
+  }
+  async function loadBackground() {
+    const saved = recall('background');
+    if (saved === true || saved === false) state.backgroundOn = saved;
+    try {
+      const info = await fetchWithTimeout(API + '/background', 4000);
+      state.backgroundPlatform = info.platform || 'web';
+      if (info.platform && info.platform !== 'web' && typeof info.enabled === 'boolean') state.backgroundOn = info.enabled;
+    } catch (_) {
+      state.backgroundPlatform = 'web';
+    }
+    paintBackgroundToggle();
+  }
+  async function setBackground(on) {
+    state.backgroundOn = !!on;
+    remember('background', state.backgroundOn);
+    paintBackgroundToggle();
+    if (state.backgroundPlatform !== 'web') {
+      try {
+        await fetch(API + '/background', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enabled: state.backgroundOn})});
+      } catch (_) {}
+    }
+  }
   function startPolling() {
     clearInterval(state.restTimer);
-    state.restTimer = setInterval(() => { refreshCore(false); }, 60000);
+    state.restTimer = setInterval(() => { if (backgroundActive()) refreshCore(false); }, 60000);
     setInterval(() => {
+      if (!backgroundActive()) return;
       const live = state.wsState === 'live' && state.wsAt && Date.now() - state.wsAt < 4000;
       if (!live) loadTicker().catch(() => renderConnection());
     }, 3000);
-    setInterval(() => loadTicker().catch(() => {}), 30000);
-    setInterval(() => loadDepth().catch(() => {}), 18000);
-    setInterval(() => loadFutures().catch(() => {}), 60000);
-    setInterval(() => loadFear().catch(() => {}), 300000);
-    setInterval(() => { if (state.lastSnapshotAt && Date.now() - state.lastSnapshotAt > 70000) refreshCore(false); }, 15000);
-    setInterval(() => { if (!state.rows['1m']?.length || !state.rows['5m']?.length) refreshCore(true); }, 5000);
+    setInterval(() => { if (backgroundActive()) loadTicker().catch(() => {}); }, 30000);
+    setInterval(() => { if (backgroundActive()) loadDepth().catch(() => {}); }, 18000);
+    setInterval(() => { if (backgroundActive()) loadFutures().catch(() => {}); }, 60000);
+    setInterval(() => { if (backgroundActive()) loadFear().catch(() => {}); }, 300000);
+    setInterval(() => { if (backgroundActive() && state.lastSnapshotAt && Date.now() - state.lastSnapshotAt > 70000) refreshCore(false); }, 15000);
+    setInterval(() => { if (backgroundActive() && (!state.rows['1m']?.length || !state.rows['5m']?.length)) refreshCore(true); }, 5000);
     setInterval(() => {
-      if (!state.marketStart) return;
+      if (!backgroundActive() || !state.marketStart) return;
       const clobLive = state.clobState === 'live' && state.clobAt && Date.now() - state.clobAt < 8000;
       if (!clobLive) loadPolymarket(state.marketStart, true);
     }, 2000);
     setInterval(() => {
-      if (state.marketStart && state.clobState === 'live') loadPolymarket(state.marketStart, true);
+      if (backgroundActive() && state.marketStart && state.clobState === 'live') loadPolymarket(state.marketStart, true);
     }, 20000);
     const pollTwap = () => {
-      loadTwap().catch(() => {}).finally(() => {
+      const next = () => {
         const ready = btcPrice(state.twap && state.twap.livePrice) && !(state.twap && state.twap.liveStale) && state.twap && state.twap.official && btcPrice(state.twap.strike);
         state.twapRetry = setTimeout(pollTwap, ready ? 1000 : 400);
-      });
+      };
+      if (!backgroundActive()) { next(); return; }
+      loadTwap().catch(() => {}).finally(next);
     };
     pollTwap();
-    setInterval(() => requestPaper(), 5000);
-    setInterval(() => loadMacro().catch(() => {}), 300000);
-    setInterval(() => { if (state.clobState !== 'live' && state.polymarket?.found) connectClob(); }, 15000);
-    setInterval(syncServerClock, 300000);
-    setInterval(() => { renderIndicators(); renderTimeframes(); computeSignal(); renderConnection(); }, 5000);
+    setInterval(() => { if (backgroundActive()) requestPaper(); }, 5000);
+    setInterval(() => { if (backgroundActive()) loadMacro().catch(() => {}); }, 300000);
+    setInterval(() => { if (backgroundActive() && state.clobState !== 'live' && state.polymarket?.found) connectClob(); }, 15000);
+    setInterval(() => { if (backgroundActive()) syncServerClock(); }, 300000);
+    setInterval(() => { if (backgroundActive()) { renderIndicators(); renderTimeframes(); computeSignal(); renderConnection(); } }, 5000);
   }
 
   function startClock() {
@@ -1313,6 +1363,8 @@
     loadDepth().catch(() => {});
     fetch(API + '/health').then(r => r.json()).then(d => { state.authMode = d.auth || 'password'; }).catch(() => {});
     loadPaper().catch(() => {});
+    loadBackground().catch(() => paintBackgroundToggle());
+    if ($('bgToggle')) $('bgToggle').addEventListener('click', () => setBackground(!state.backgroundOn));
     loadGeoblock().catch(() => {});
     scheduleSecondary();
     window.addEventListener('resize', () => { renderIndicators(); });

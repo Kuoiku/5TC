@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'background.dart';
 import 'live.dart';
 import 'paper_stats.dart';
 import 'poly_prices.dart';
@@ -22,7 +23,11 @@ void bindDesk(LiveDesk value) {
 Future<String> startDeskHost() async {
   if (_server != null) return 'http://127.0.0.1:${_server!.port}/';
   final root = await _extractDesk();
-  _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  try {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 18765);
+  } catch (_) {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  }
   _server!.listen((request) => _handle(request, root));
   return 'http://127.0.0.1:${_server!.port}/';
 }
@@ -86,7 +91,9 @@ Future<void> _api(HttpRequest request) async {
   var status = 200;
   try {
     if (path == '/api/health') {
-      body = {'ok': true, 'app': '5TC', 'version': '2.6.1', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
+      body = {'ok': true, 'app': '5TC', 'version': '2.7', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
+    } else if (path == '/api/background') {
+      body = await _background(request);
     } else if (path == '/api/twap') {
       body = await _twap();
     } else if (path == '/api/polymarket') {
@@ -134,6 +141,32 @@ Future<void> _api(HttpRequest request) async {
   request.response.headers.contentType = ContentType.json;
   request.response.write(jsonEncode(body));
   await request.response.close();
+}
+
+Future<Map<String, dynamic>> _background(HttpRequest request) async {
+  final live = desk;
+  if (request.method == 'POST') {
+    final raw = await utf8.decoder.bind(request).join();
+    var enabled = live?.backgroundOn ?? false;
+    try {
+      final payload = jsonDecode(raw);
+      if (payload is Map && payload['enabled'] is bool) enabled = payload['enabled'] as bool;
+    } catch (_) {}
+    if (live != null) {
+      live.backgroundOn = enabled;
+      await live.persistDesk();
+    }
+    await setNativeBackground(enabled);
+  }
+  final enabled = live?.backgroundOn ?? await nativeBackgroundEnabled();
+  return {
+    'supported': true,
+    'platform': backgroundPlatform(),
+    'enabled': enabled,
+    'note': backgroundPlatform() == 'web'
+        ? 'En la web solo funciona mientras la pestaña esté abierta.'
+        : (enabled ? 'Segundo plano encendido.' : 'Segundo plano apagado.'),
+  };
 }
 
 Future<Map<String, dynamic>> _twap() async {
@@ -219,7 +252,7 @@ Future<Map<String, dynamic>> _paper() async {
   final rows = live?.resolvedRows() ?? const <Map<String, dynamic>>[];
   final scored = paperHitCounts(rows);
   final locks = paperLockCounts(rows);
-  final history = rows.reversed.take(12).map((row) => {
+  final history = rows.reversed.take(40).map((row) => {
         'decision': row['decision'] ?? 'WAIT',
         'outcome': row['outcome'],
         'confidence': row['confidence'],
@@ -242,7 +275,7 @@ Future<Map<String, dynamic>> _paper() async {
     'minuteHits': locks.minuteHits,
     'minuteN': locks.minuteN,
     'brier': null,
-    'paperPnlPerShare': null,
+    'paperPnlPerShare': paperPnlPerShare(rows),
     'calibration': [],
     'note': 'Registro local de este aparato. La puerta pública sigue cerrada mientras no haya ventaja demostrada.',
     'model': {
@@ -275,6 +308,8 @@ Future<Map<String, dynamic>> _paper() async {
       'history': history,
       'lessons': [],
       'timing': {'commitSecond': 180, 'reason': 'Se bloquea a los 180 s, o antes si el lado es muy claro.'},
+      'learnCycle': live?.lastCycle,
+      'learnLine': live?.learnLine() ?? 'Último ciclo: todavía no hay un ciclo de aprendizaje.',
     },
   };
 }

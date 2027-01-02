@@ -1,5 +1,11 @@
 # 5TC — CHANGELOG
 
+## v2.7 — 2027-01-02
+
+- Cerrar y volver a abrir la app ya no borra las ventanas, el historial, el papel ni las estadísticas. Quedan en el aparato y se cargan al arrancar.
+- Interruptor BG discreto en la cabecera. Encendido, Android sigue en un servicio con aviso fijo y Windows se queda en la bandeja. En la web el aviso dice que solo funciona mientras la pestaña esté abierta. Apagado, no queda nada en segundo plano.
+- Cada 5 ventanas cerradas se guarda el lote, se revisan aciertos y fallos y se prueba un ajuste. El modelo nuevo solo sustituye al actual si el acierto y el P&L tras $0.01 quedan iguales o mejores en el holdout reciente y en el histórico. Si no, se conserva el modelo y se anota el intento. Las versiones quedan guardadas para poder volver atrás.
+
 ## v2.6.1 — 2027-01-02
 
 - La decisión del minuto 3 se bloquea y se muestra con el reloj de la ventana, a los 180 s, sin esperar al siguiente sondeo.

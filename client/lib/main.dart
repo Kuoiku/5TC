@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'background.dart';
 import 'desk_host.dart';
 import 'desk_view.dart';
 import 'live.dart';
@@ -32,17 +33,35 @@ class DeskShell extends StatefulWidget {
   State<DeskShell> createState() => _DeskShellState();
 }
 
-class _DeskShellState extends State<DeskShell> {
+class _DeskShellState extends State<DeskShell> with WidgetsBindingObserver {
   String? _url;
   String? _error;
   Timer? _timer;
   Timer? _lockTimer;
   final LiveDesk _desk = LiveDesk();
+  bool _foreground = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _start();
+  }
+
+  bool get _collecting => _foreground || _desk.backgroundOn;
+
+  void _syncTimers() {
+    _timer?.cancel();
+    _lockTimer?.cancel();
+    _timer = null;
+    _lockTimer = null;
+    if (!_collecting) return;
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+      _desk.refresh().catchError((_) {});
+    });
+    _lockTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      _desk.lockFromClock().catchError((_) {});
+    });
   }
 
   Future<void> _start() async {
@@ -50,14 +69,10 @@ class _DeskShellState extends State<DeskShell> {
       final model = await rootBundle.loadString('assets/pretrained.json');
       final sidecar = await rootBundle.loadString('assets/pretrained.sha256');
       await _desk.loadModel(model, sidecar);
+      if (_desk.backgroundOn) await setNativeBackground(true);
       bindDesk(_desk);
       final url = await startDeskHost();
-      _timer = Timer.periodic(const Duration(seconds: 2), (_) {
-        _desk.refresh().catchError((_) {});
-      });
-      _lockTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
-        _desk.lockFromClock().catchError((_) {});
-      });
+      _syncTimers();
       await _desk.refresh();
       if (mounted) setState(() => _url = url);
     } catch (error) {
@@ -66,7 +81,19 @@ class _DeskShellState extends State<DeskShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached) {
+      _foreground = false;
+    }
+    if (state == AppLifecycleState.resumed) _foreground = true;
+    _syncTimers();
+    if (_collecting) _desk.refresh().catchError((_) {});
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _lockTimer?.cancel();
     super.dispose();

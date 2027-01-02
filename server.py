@@ -27,6 +27,7 @@ import gzip
 
 import decide
 import learn
+import learn_cycle
 import shadow
 
 def load_env_file(path: Path | None = None) -> None:
@@ -71,7 +72,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.7"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -239,6 +240,28 @@ def initialize_db() -> None:
             verdict TEXT NOT NULL,
             why TEXT NOT NULL,
             payload TEXT NOT NULL
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS learn_cycle (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            windows_analyzed INTEGER NOT NULL,
+            accepted INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            payload TEXT NOT NULL
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS model_version (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            weights TEXT NOT NULL,
+            windows_learned INTEGER NOT NULL,
+            accepted INTEGER NOT NULL,
+            cycle_id INTEGER
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS learn_state (
+            id INTEGER PRIMARY KEY,
+            analyzed_through INTEGER,
+            first_cycle_done INTEGER NOT NULL DEFAULT 0,
+            active_version INTEGER
         )""")
         con.execute("""CREATE TABLE IF NOT EXISTS timing_state (
             id INTEGER PRIMARY KEY,
@@ -2025,6 +2048,7 @@ def decision_board() -> dict[str, Any]:
     if locked and elapsed < decide.WINDOW_S and raw_side in ("UP", "DOWN"):
         reading = raw_side
         confidence = current["confidence"]
+    cycle = last_learn_cycle()
     return {
         "windowStart": start,
         "elapsed": elapsed,
@@ -2044,6 +2068,8 @@ def decision_board() -> dict[str, Any]:
         "history": history,
         "lessons": lessons,
         "timing": timing,
+        "learnCycle": cycle,
+        "learnLine": learn_cycle.cycle_line(cycle),
     }
 
 
@@ -2162,9 +2188,6 @@ def sync_learner() -> None:
                     feats = None
                 if not isinstance(feats, list) or len(feats) != learn.FEATURE_COUNT:
                     feats = learn.features(item)
-                outcome_up = 1.0 if item["outcome"] == "UP" else 0.0
-                weights = learn.update(weights, feats, learn.market_prob(item), outcome_up, seen)
-                seen += 1
                 side = item.get("decision") if item.get("decision") in ("UP", "DOWN", "ABSTENERSE") else "ABSTENERSE"
                 pnl = decide.locked_pnl(side, item["outcome"], item.get("ask_up"), item.get("ask_down"), learn.fee_cost)
                 report = decide.postmortem(
@@ -2184,7 +2207,6 @@ def sync_learner() -> None:
                     feats=feats,
                     pnl=pnl,
                 )
-                weights = learn.adjust_after_result(weights, feats, learn.market_prob(item), outcome_up, seen, report["verdict"])
                 con.execute(
                     """INSERT OR IGNORE INTO window_postmortem(window_start, created_at, verdict, why, payload)
                        VALUES (?,?,?,?,?)""",
@@ -2237,13 +2259,141 @@ def sync_learner() -> None:
                 (item["window_start"], learn.utc_now(), report["verdict"], report["why"], decide.dumps(report)),
             )
             changed = True
-        if changed or state is None:
+        if state is None:
             con.execute(
                 """INSERT INTO model_state(id, weights, windows_learned, updated_at) VALUES (1,?,?,?)
                    ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at""",
                 (learn.dumps(weights), seen, learn.utc_now()),
             )
         _refresh_timing(con)
+    maybe_learn_cycle()
+
+
+def last_learn_cycle() -> dict[str, Any] | None:
+    try:
+        with database() as con:
+            row = con.execute(
+                "SELECT payload FROM learn_cycle ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    if not row:
+        return None
+    try:
+        payload = json.loads(row["payload"])
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _live_learn_rows() -> list[dict[str, Any]]:
+    with database() as con:
+        rows = con.execute(
+            """SELECT w.window_start, w.recorded_at, w.strike, w.price_to_beat, w.spot, w.live_price,
+                      w.final_price, w.p_up, w.ask_up, w.ask_down, w.bid_up, w.bid_down, w.spread_up,
+                      w.outcome, w.decision, w.features, w.missed, p.verdict, p.why
+               FROM window_log w
+               LEFT JOIN window_postmortem p ON p.window_start=w.window_start
+               WHERE w.outcome IN ('UP','DOWN')
+               ORDER BY w.window_start ASC"""
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def maybe_learn_cycle() -> dict[str, Any] | None:
+    """Cada 5 ventanas cerradas, o en el primer arranque con las ventanas ya guardadas."""
+    rows = _live_learn_rows()
+    if not rows:
+        return None
+    with database() as con:
+        state = con.execute(
+            "SELECT analyzed_through, first_cycle_done FROM learn_state WHERE id=1"
+        ).fetchone()
+        model = con.execute("SELECT weights, windows_learned FROM model_state WHERE id=1").fetchone()
+    first = state is None or int(state["first_cycle_done"] or 0) == 0
+    analyzed = 0 if not state or state["analyzed_through"] is None else int(state["analyzed_through"])
+    fresh = [row for row in rows if int(row["window_start"]) > analyzed]
+    if not first and len(fresh) < learn_cycle.BATCH:
+        return None
+    weights = learn.loads(None if not model else model["weights"])
+    seen = 0 if not model else int(model["windows_learned"])
+    batch = rows if first else fresh
+    # El holdout reciente sale de las ventanas en vivo ya puntuables. El lote nuevo
+    # entra en el análisis; el ajuste no ve las 5 más recientes.
+    result = learn_cycle.run_cycle(
+        weights=weights,
+        seen=seen,
+        live_rows=rows if first else ( [row for row in rows if int(row["window_start"]) <= analyzed] + fresh ),
+        first=first,
+    )
+    if not first:
+        result["windowsAnalyzed"] = len(batch)
+        result["analysis"] = learn_cycle.analyze(batch, weights)
+    stored = dict(result)
+    stored.pop("weights", None)
+    stored.pop("candidateWeights", None)
+    stored.pop("previousWeights", None)
+    through = max(int(row["window_start"]) for row in rows)
+    with database() as con:
+        cur = con.execute(
+            """INSERT INTO learn_cycle(created_at, windows_analyzed, accepted, reason, payload)
+               VALUES (?,?,?,?,?)""",
+            (result["at"], result["windowsAnalyzed"], 1 if result["accepted"] else 0, result["reason"], json.dumps(stored)),
+        )
+        cycle_id = cur.lastrowid
+        con.execute(
+            """INSERT INTO model_version(created_at, weights, windows_learned, accepted, cycle_id)
+               VALUES (?,?,?,?,?)""",
+            (result["at"], learn.dumps(result["candidateWeights"]), int(result["candidateSeen"]), 1 if result["accepted"] else 0, cycle_id),
+        )
+        version_id = con.execute("SELECT MAX(id) FROM model_version").fetchone()[0]
+        if result["accepted"]:
+            con.execute(
+                """INSERT INTO model_state(id, weights, windows_learned, updated_at) VALUES (1,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at""",
+                (learn.dumps(result["weights"]), int(result["seen"]), learn.utc_now()),
+            )
+        con.execute(
+            """INSERT INTO learn_state(id, analyzed_through, first_cycle_done, active_version) VALUES (1,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET analyzed_through=excluded.analyzed_through,
+                 first_cycle_done=1, active_version=CASE WHEN ? THEN excluded.active_version ELSE learn_state.active_version END""",
+            (through, 1, version_id if result["accepted"] else None, 1 if result["accepted"] else 0),
+        )
+        for row in batch:
+            if not row.get("missed"):
+                continue
+            why = "Ventana cerrada sin decisión. Resultado " + str(row.get("outcome")) + "."
+            con.execute(
+                """INSERT OR IGNORE INTO window_postmortem(window_start, created_at, verdict, why, payload)
+                   VALUES (?,?,?,?,?)""",
+                (row["window_start"], learn.utc_now(), "abstain-miss", why, json.dumps({"verdict": "abstain-miss", "why": why, "missed": True})),
+            )
+    collector_log(
+        ("ciclo aceptado" if result["accepted"] else "ciclo rechazado")
+        + f" · {result['windowsAnalyzed']} ventanas · {result['reason']}"
+    )
+    return stored
+
+
+def restore_previous_model() -> bool:
+    """Vuelve a la versión aceptada anterior, si existe."""
+    with database() as con:
+        rows = con.execute(
+            "SELECT id, weights, windows_learned FROM model_version WHERE accepted=1 ORDER BY id DESC LIMIT 2"
+        ).fetchall()
+        if len(rows) < 2:
+            return False
+        previous = rows[1]
+        con.execute(
+            """INSERT INTO model_state(id, weights, windows_learned, updated_at) VALUES (1,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET weights=excluded.weights, windows_learned=excluded.windows_learned, updated_at=excluded.updated_at""",
+            (previous["weights"], int(previous["windows_learned"]), learn.utc_now()),
+        )
+        con.execute(
+            "UPDATE learn_state SET active_version=? WHERE id=1",
+            (previous["id"],),
+        )
+    return True
 
 
 def _refresh_timing(con: sqlite3.Connection) -> None:
@@ -2708,6 +2858,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, desk_snapshot())
             if parsed.path == "/api/health":
                 return self._json(200, {"ok": True, "app": "5TC", "version": APP_VERSION, "auth": "password", "time": utc_iso()})
+            if parsed.path == "/api/background":
+                return self._json(200, {
+                    "supported": False,
+                    "platform": "web",
+                    "enabled": False,
+                    "note": "En la web solo funciona mientras la pestaña esté abierta.",
+                })
             if parsed.path == "/api/news":
                 return self._json(200, gdelt_news())
             if parsed.path == "/api/macro":
