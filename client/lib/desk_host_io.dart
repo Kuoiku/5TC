@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'live.dart';
+import 'paper_stats.dart';
 import 'poly_prices.dart';
 
 LiveDesk? desk;
@@ -85,7 +86,7 @@ Future<void> _api(HttpRequest request) async {
   var status = 200;
   try {
     if (path == '/api/health') {
-      body = {'ok': true, 'app': '5TC', 'version': '2.5.2', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
+      body = {'ok': true, 'app': '5TC', 'version': '2.5.3', 'auth': 'password', 'time': DateTime.now().toUtc().toIso8601String()};
     } else if (path == '/api/twap') {
       body = await _twap();
     } else if (path == '/api/polymarket') {
@@ -214,23 +215,25 @@ Future<Map<String, dynamic>> _paper() async {
   final elapsed = now - start;
   final locked = prefs.getBool('lock-$start') ?? false;
   final decision = prefs.getString('lock-$start-side') ?? 'WAIT';
+  if (live != null) await live.backfillHistoryPrices();
   final rows = live?.resolvedRows() ?? const <Map<String, dynamic>>[];
+  final scored = paperHitCounts(rows);
   final history = rows.reversed.take(12).map((row) => {
         'decision': row['decision'] ?? 'WAIT',
         'outcome': row['outcome'],
-        'confidence': null,
+        'confidence': row['confidence'],
         'decisionAt': row['decisionAt'],
-        'priceToBeat': row['price_to_beat'],
-        'livePrice': row['spot'],
-        'finalPrice': null,
+        'priceToBeat': paperPrice(row['price_to_beat']),
+        'livePrice': paperPrice(row['spot']),
+        'finalPrice': paperPrice(row['final_price']),
         'why': row['why'] ?? 'Post-mortem ${row['verdict'] ?? 'sin dato'}.',
       }).toList();
   return {
     'recorded': rows.length,
     'resolved': rows.length,
     'targetWindows': 3000,
-    'directionHits': 0,
-    'directionN': 0,
+    'directionHits': scored.$1,
+    'directionN': scored.$2,
     'brier': null,
     'paperPnlPerShare': null,
     'calibration': [],
@@ -254,8 +257,8 @@ Future<Map<String, dynamic>> _paper() async {
       'decision': locked ? decision : 'WAIT',
       'decisionAt': locked ? DateTime.now().toUtc().toIso8601String() : null,
       'confidence': prefs.getDouble('lock-$start-conf'),
-      'priceToBeat': null,
-      'livePrice': null,
+      'priceToBeat': live?.desk?['priceToBeat'],
+      'livePrice': live?.desk?['livePrice'],
       'askUp': prefs.getDouble('lock-$start-ask-up'),
       'askDown': prefs.getDouble('lock-$start-ask-down'),
       'commitSecond': 180,

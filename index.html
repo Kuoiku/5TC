@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/5tc.css?v=2.5.2">
+  <link rel="stylesheet" href="/css/5tc.css?v=2.5.3">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
@@ -86,6 +86,7 @@
           <div><span>HIGH 24H</span><b id="high24">sin dato</b></div>
           <div><span>LOW 24H</span><b id="low24">sin dato</b></div>
           <div><span>VOL. 24H</span><b id="vol24">sin dato</b></div>
+          <div><span>24h</span><b id="change24h">sin dato</b></div>
           <div><span>SPREAD</span><b id="spread">sin dato</b></div>
         </div>
       </section>
@@ -138,11 +139,11 @@
 
         <aside class="right-column">
           <section class="panel signal-panel" id="decisionPanel">
-            <div class="panel-head compact-head"><div><div class="panel-kicker">CONTEXTO TÉCNICO · NO DECIDE</div><h2>LECTURA BINANCE</h2></div><span class="engine-status" id="engineStatus">WAIT</span></div>
+            <div class="panel-head compact-head"><div><div class="panel-kicker">DECISIÓN DEL MODELO</div><h2>LECTURA BINANCE</h2></div><span class="engine-status" id="engineStatus">WAIT</span></div>
             <div class="signal-core wait" id="signalCore">
               <div class="signal-word" id="signalWord">WAIT</div>
-              <div class="signal-sub" id="signalSubtitle">ESPERANDO DATOS REALES</div>
-              <div class="signal-score"><span>LECTURA TÉCNICA</span><b id="signalScore">sin dato / 100</b></div>
+              <div class="signal-sub" id="signalSubtitle">ANTES DE 3:00</div>
+              <div class="signal-score"><span>CONTEXTO TÉCNICO</span><b id="signalScore">sin dato / 100</b></div>
               <div class="score-track"><span id="scoreFill"></span></div>
             </div>
             <div class="signal-reason" id="signalReason">El motor necesita velas cerradas suficientes.</div>
@@ -223,8 +224,8 @@
             <p><b>Qué es.</b> El precio en vivo es el último TWAP Chainlink de 60 segundos que Polymarket publica para esta ventana. El price to beat es la barrera de la misma ventana. Los dos salen de Polymarket, se muestran uno al lado del otro y tienen el mismo peso. El spot de Binance no sustituye estos dos números.</p>
             <p><b>De dónde sale.</b> Price to beat: metadatos Gamma del evento <code>btc-updown-5m</code>. Precio en vivo: historial público <code>polymarket.com/api/crypto/price-history</code> con TWAP de 60 s. La mesa sigue comparando por dentro lo mostrado con lo que publica Polymarket, con dos decimales.</p>
             <p><b>El punto.</b> Junto a cada precio hay un punto pequeño. Verde: ese número coincide con Polymarket. Rojo: no coincide, o falta el dato. El punto no sustituye el precio.</p>
-            <p><b>Cómo se lee.</b> Si el TWAP final queda igual o por encima del price to beat, el resultado es UP. Si queda por debajo, es DOWN. La distancia es precio en vivo menos barrera. Si falta un número, la casilla dice sin dato y no se inventa.</p>
-            <p><b>Ejemplo.</b> Price to beat $47,331.40 y precio en vivo $47,340.89. La distancia es +$9.49. Eso todavía no es el resultado: falta el TWAP de los últimos 60 segundos de la ventana.</p>
+            <p><b>Cómo se lee.</b> Si el TWAP final queda igual o por encima del price to beat, el resultado es UP. Si queda por debajo, es DOWN. La distancia es precio en vivo menos barrera. El porcentaje junto al precio en vivo es (precio en vivo − price to beat) / price to beat de esta ventana: verde si va arriba, rojo si va abajo. Si falta el price to beat, ese porcentaje dice sin dato. Si falta un número, la casilla dice sin dato y no se inventa.</p>
+            <p><b>Ejemplo.</b> Price to beat $47,331.40 y precio en vivo $47,340.89. La distancia es +$9.49 y el porcentaje de la ventana es +0.02%. Eso todavía no es el resultado: falta el TWAP de los últimos 60 segundos de la ventana.</p>
           </details>
           <details class="panel learn-card"><summary>Cuenta atrás, reloj y ventana</summary>
             <p><b>Qué es.</b> La cuenta atrás es el tiempo que falta para el cierre de la ventana de cinco minutos. El inicio es un múltiplo de 300 segundos Unix. El reloj indica si la hora viene de Binance o del reloj local.</p>
@@ -233,10 +234,10 @@
             <p><b>Ejemplo.</b> Si el reloj marca 03:16 restantes, van 1:44 de ventana. La decisión sigue en WAIT porque todavía no llegan los 3:00.</p>
           </details>
           <details class="panel learn-card"><summary>High, low, volumen, spread y cambio</summary>
-            <p><b>Qué es.</b> High 24h, low 24h, volumen 24h y el cambio porcentual describen el spot BTCUSDT de Binance. El spread de esa franja es ask menos bid del libro spot de Binance, en puntos básicos.</p>
+            <p><b>Qué es.</b> High 24h, low 24h, volumen 24h y el cambio 24h describen el spot BTCUSDT de Binance. El spread de esa franja es ask menos bid del libro spot de Binance, en puntos básicos. El porcentaje junto al precio en vivo no es este cambio de 24h.</p>
             <p><b>De dónde sale.</b> Ticker de 24 horas y book ticker de Binance. No son el precio de resolución de Polymarket.</p>
-            <p><b>Cómo se lee.</b> Sirven de contexto del mercado spot. Un spread amplio en Binance no es el spread del contrato UP o DOWN.</p>
-            <p><b>Ejemplo.</b> High $49,729, low $48,611, volumen 641.10M y spread 0.00 bps describen Binance en ese momento. El precio grande de la izquierda sigue siendo el TWAP de Polymarket.</p>
+            <p><b>Cómo se lee.</b> Sirven de contexto del mercado spot. Un spread amplio en Binance no es el spread del contrato UP o DOWN. El 24h de esta franja es el cambio de Binance en 24 horas.</p>
+            <p><b>Ejemplo.</b> High $49,729, low $48,611, volumen 641.10M, 24h −1.20% y spread 0.00 bps describen Binance en ese momento. El precio grande de la izquierda sigue siendo el TWAP de Polymarket.</p>
           </details>
           <details class="panel learn-card"><summary>Cambio por temporalidad</summary>
             <p><b>Qué es.</b> La franja de temporalidades muestra el cambio de 24h, 4h, 1h, 30m, 15m, 10m y 5m.</p>
@@ -263,10 +264,10 @@
 
         <div class="learn-pane" data-pane="tecnico">
           <details class="panel learn-card" open><summary>Lectura técnica Binance</summary>
-            <p><b>Qué es.</b> El bloque LECTURA BINANCE es un sesgo heurístico de 0 a 100. UP, DOWN o WAIT en ese bloque es contexto técnico. No es la decisión de la ventana y no es una probabilidad.</p>
-            <p><b>De dónde sale.</b> Velas cerradas de Binance. Funding, open interest y Fear &amp; Greed no votan en ese score.</p>
-            <p><b>Cómo se lee.</b> El número resume tendencia, momentum y volumen. La lista de factores muestra qué empujó el score. Si faltan velas, el bloque queda en WAIT.</p>
-            <p><b>Ejemplo.</b> DOWN con 73/100 y factores negativos describe el spot. La decisión de la ventana es la lectura del modelo, no este sesgo.</p>
+            <p><b>Qué es.</b> El bloque LECTURA BINANCE muestra arriba la decisión pública del modelo: WAIT antes del minuto 3, luego el UP o DOWN bloqueado con la misma confianza que la caja DECISIÓN, y WAIT otra vez al cerrar la ventana. El score y la lista de factores quedan debajo como contexto técnico. No son la decisión y no son una probabilidad.</p>
+            <p><b>De dónde sale.</b> La palabra grande y la insignia salen de la lectura bloqueada del modelo. El score sale de velas cerradas de Binance. Funding, open interest y Fear &amp; Greed no votan en ese score.</p>
+            <p><b>Cómo se lee.</b> El color y la palabra grande siguen la decisión. El número de contexto resume tendencia, momentum y volumen. La lista de factores muestra qué empujó ese score. Si faltan velas, el contexto queda sin dato y la decisión sigue siendo la del modelo.</p>
+            <p><b>Ejemplo.</b> A los 3:10 la caja dice DOWN y confianza 57.0%. Debajo, el contexto técnico puede marcar −57/100. Ese score describe el spot. La decisión de la ventana es DOWN.</p>
           </details>
           <details class="panel learn-card"><summary>RSI (14)</summary>
             <p><b>Qué es.</b> RSI mide el momentum de las velas de 1 minuto ya cerradas, en una escala de 0 a 100.</p>
@@ -359,9 +360,9 @@
             <p><b>Ejemplo.</b> P(UP) 54.2% con barrera oficial. El ask UP a 43¢ puede parecer barato. Desde el minuto 3 la caja muestra el lado del modelo y su confianza, aunque ese lado no cubra el ask y la comisión.</p>
           </details>
           <details class="panel learn-card"><summary>Post-mortems, historial y aprendizaje</summary>
-            <p><b>Qué es.</b> Cuando una ventana cierra, el historial guarda la decisión, el resultado, el price to beat, el precio al decidir y el precio final. El post-mortem escribe por qué esa lectura acertó o falló. Las lecciones agrupan condiciones que se repiten.</p>
-            <p><b>De dónde sale.</b> El colector resuelve la ventana con el resultado oficial y actualiza el registro en papel. El aprendizaje continuo usa solo ventanas ya resueltas. El panel del modelo muestra muestra, acierto, cobertura, P&amp;L frente al mercado, intervalo y calibración.</p>
-            <p><b>Cómo se lee.</b> Un acierto de dirección no es un beneficio si el ask ya era caro. El historial puntúa la decisión pública UP o DOWN que se mostró. La puerta interna sigue midiendo acierto, P&amp;L después de $0.01 e intervalos. El CSV exporta ese registro.</p>
+            <p><b>Qué es.</b> Cuando una ventana cierra, el historial guarda la decisión, el resultado, el price to beat, el precio al decidir y el precio final. El post-mortem escribe por qué esa lectura acertó o falló. Las lecciones agrupan condiciones que se repiten. El acierto en papel cuenta esas decisiones públicas ya resueltas.</p>
+            <p><b>De dónde sale.</b> El colector, también en el APK y el EXE, guarda el price to beat y el precio al decidir al bloquear, y el precio final al resolver. El aprendizaje continuo usa solo ventanas ya resueltas. El panel del modelo muestra muestra, acierto, cobertura, P&amp;L frente al mercado, intervalo y calibración.</p>
+            <p><b>Cómo se lee.</b> Un acierto de dirección no es un beneficio si el ask ya era caro. El historial puntúa la decisión pública UP o DOWN que se mostró. Si ya hay ventanas resueltas con UP o DOWN, el acierto deja de decir sin dato. La puerta interna sigue midiendo acierto, P&amp;L después de $0.01 e intervalos. El CSV exporta ese registro.</p>
             <p><b>Ejemplo.</b> “UP. El resultado fue DOWN.” significa que la lectura pública de esa ventana fue UP y el TWAP cerró DOWN.</p>
           </details>
         </div>
@@ -389,7 +390,7 @@
       </section>
 
       <footer class="footer-bar">
-        <div class="footer-brand"><b>5TC</b><span>v2.5.2</span></div>
+        <div class="footer-brand"><b>5TC</b><span>v2.5.3</span></div>
         <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><span class="footer-feedback"><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><span id="windowCountBadge" class="window-count" title="Ventanas recolectadas">sin dato</span></span><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
       </footer>
     </main>
@@ -444,9 +445,9 @@
     </section>
   </div>
 
-  <script src="/js/indicators.js?v=2.5.2"></script>
-  <script src="/js/engine.js?v=2.5.2"></script>
-  <script src="/js/5tc.js?v=2.5.2"></script>
+  <script src="/js/indicators.js?v=2.5.3"></script>
+  <script src="/js/engine.js?v=2.5.3"></script>
+  <script src="/js/5tc.js?v=2.5.3"></script>
   <script>
     (function () {
       try {

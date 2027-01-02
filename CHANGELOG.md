@@ -1,5 +1,11 @@
 # 5TC — CHANGELOG
 
+## v2.5.3 — 2027-01-02
+
+- La palabra grande y la insignia de Lectura Binance siguen la decisión pública: WAIT antes del minuto 3, el UP o DOWN bloqueado con su confianza, y WAIT al cerrar. El score y los factores quedan debajo como contexto técnico.
+- El porcentaje junto al precio en vivo es el movimiento de esta ventana contra el price to beat. Si falta la barrera, dice sin dato. El cambio de 24h pasa a la franja de estadísticas, etiquetado 24h.
+- El historial guarda y muestra el price to beat, el precio al decidir y el precio final, en la web y en el APK. El acierto en papel se calcula cuando ya hay ventanas resueltas con UP o DOWN.
+
 ## v2.5.2 — 2027-01-02
 
 - El APK y el EXE piden el TWAP de Polymarket con la consulta que no se queda vacía al abrir la ventana, y leen Gamma sin la respuesta cacheada de 5 minutos.

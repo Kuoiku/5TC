@@ -120,7 +120,9 @@ a { color: inherit; text-decoration: none; }
 .clock-track { height: 4px; border-radius: 4px; background: #122033; overflow: hidden; }
 .clock-track span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--blue), var(--cyan), var(--green)); box-shadow: 0 0 9px var(--cyan); transition: width .4s; }
 .window-start { font: 12px var(--mono); color: var(--faint); margin-top: 6px; }
-.ticker-meta { display: grid; grid-template-columns: repeat(4, 1fr); align-content: center; gap: 10px; }
+.ticker-meta { display: grid; grid-template-columns: repeat(5, 1fr); align-content: center; gap: 10px; }
+.ticker-meta b.up { color: var(--green); }
+.ticker-meta b.down { color: var(--red); }
 .ticker-meta div { display: grid; gap: 7px; padding-left: 12px; border-left: 1px solid var(--line); }
 .ticker-meta span, .flow-stats span { font: 12px var(--mono); letter-spacing: .8px; color: var(--muted); }
 .ticker-meta b { font: 600 13px var(--mono); color: #d4e8f0; white-space: nowrap; }

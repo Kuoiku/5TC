@@ -71,7 +71,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 SMTP_TO = os.environ.get("SMTP_TO", "privacyarias@proton.me")
 SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "1").lower() not in ("0", "false", "no")
 SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "0").lower() in ("1", "true", "yes")
-APP_VERSION = "2.5.2"
+APP_VERSION = "2.5.3"
 PAPER_STATS_TOKEN = os.environ.get("PAPER_STATS_TOKEN", "")
 ALLOWED_HOSTS = {x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if x.strip()}
 ALLOW_ANY_HOST = os.environ.get("ALLOW_ANY_HOST", "0").lower() in ("1", "true", "yes")
@@ -1145,24 +1145,74 @@ def resolve_window(start: int) -> None:
             if markets:
                 outcome = _outcome_from_market(markets[0])
                 source = "gamma-outcomePrices" if outcome else None
-    if not outcome:
-        return
-    with database() as con:
-        con.execute(
-            """UPDATE window_log
-               SET outcome=?, resolved_at=?, resolution_source=?, final_price=?, price_to_beat=COALESCE(price_to_beat, ?)
-               WHERE window_start=? AND outcome IS NULL""",
-            (outcome, utc_iso(), source, final, beat, start),
-        )
-        if final is not None:
+    if outcome:
+        with database() as con:
             con.execute(
-                """UPDATE window_log SET final_price=?, resolution_source=?, outcome=?
-                   WHERE window_start=? AND final_price IS NULL""",
-                (final, "gamma-eventMetadata", outcome, start),
+                """UPDATE window_log
+                   SET outcome=?, resolved_at=?, resolution_source=?, final_price=?, price_to_beat=COALESCE(price_to_beat, ?)
+                   WHERE window_start=? AND outcome IS NULL""",
+                (outcome, utc_iso(), source, final, beat, start),
             )
+            if final is not None:
+                con.execute(
+                    """UPDATE window_log SET final_price=?, resolution_source=?, outcome=?
+                       WHERE window_start=? AND final_price IS NULL""",
+                    (final, "gamma-eventMetadata", outcome, start),
+                )
+            con.execute(
+                "UPDATE shadow_log SET outcome=? WHERE window_start=? AND outcome IS NULL",
+                (outcome, start),
+            )
+    fill_missing_window_prices(start, final, beat)
+
+
+def _positive_price(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def fill_missing_window_prices(start: int, final: float | None = None, beat: float | None = None) -> None:
+    with database() as con:
+        row = con.execute(
+            """SELECT price_to_beat, live_price, spot, strike, final_price, decision_elapsed
+               FROM window_log WHERE window_start=?""",
+            (start,),
+        ).fetchone()
+        if not row:
+            return
+        price_to_beat = _positive_price(row["price_to_beat"]) or _positive_price(beat) or _positive_price(row["strike"])
+        live = _positive_price(row["live_price"]) or _positive_price(row["spot"])
+        if live is None:
+            tick = None
+            if row["decision_elapsed"] is not None:
+                tick = con.execute(
+                    """SELECT live_price, price_to_beat FROM window_tick
+                       WHERE window_start=? AND live_price IS NOT NULL
+                       ORDER BY ABS(elapsed - ?) LIMIT 1""",
+                    (start, float(row["decision_elapsed"])),
+                ).fetchone()
+            if tick is None:
+                tick = con.execute(
+                    """SELECT live_price, price_to_beat FROM window_tick
+                       WHERE window_start=? AND live_price IS NOT NULL
+                       ORDER BY elapsed DESC LIMIT 1""",
+                    (start,),
+                ).fetchone()
+            if tick:
+                live = _positive_price(tick["live_price"])
+                price_to_beat = price_to_beat or _positive_price(tick["price_to_beat"])
+        final_price = _positive_price(row["final_price"]) or _positive_price(final)
         con.execute(
-            "UPDATE shadow_log SET outcome=? WHERE window_start=? AND outcome IS NULL",
-            (outcome, start),
+            """UPDATE window_log SET
+                 price_to_beat=COALESCE(price_to_beat, ?),
+                 live_price=COALESCE(live_price, ?),
+                 spot=COALESCE(spot, ?),
+                 final_price=COALESCE(final_price, ?)
+               WHERE window_start=?""",
+            (price_to_beat, live, live, final_price, start),
         )
 
 
@@ -1341,9 +1391,10 @@ def record_paper_window() -> None:
                 if row:
                     con.execute(
                         """UPDATE window_log SET locked=1, decision=?, candidate=?, decision_elapsed=?, confidence=?,
-                           live_price=?, features=?, shadow_side=?, p_up=?, ask_up=?, ask_down=?, spot=?
+                           live_price=?, features=?, shadow_side=?, p_up=?, ask_up=?, ask_down=?, spot=?,
+                           price_to_beat=COALESCE(price_to_beat, ?)
                            WHERE window_start=? AND (locked=0 OR decision NOT IN ('UP','DOWN'))""",
-                        (side, side, float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats), shadow, p_learned, ask_up, ask_down, barrier.get("livePrice"), start),
+                        (side, side, float(elapsed), confidence, barrier.get("livePrice"), learn.dumps(feats), shadow, p_learned, ask_up, ask_down, barrier.get("livePrice"), barrier.get("priceToBeat"), start),
                     )
                 else:
                     con.execute(
@@ -1362,8 +1413,10 @@ def record_paper_window() -> None:
                     )
             pending = con.execute(
                 """SELECT window_start FROM window_log
-                   WHERE window_start < ? AND (outcome IS NULL OR final_price IS NULL)
-                   ORDER BY window_start DESC LIMIT 12""",
+                   WHERE window_start < ? AND (
+                     outcome IS NULL OR final_price IS NULL OR price_to_beat IS NULL
+                     OR (decision IN ('UP','DOWN') AND live_price IS NULL)
+                   ) ORDER BY window_start DESC LIMIT 12""",
                 (start,),
             ).fetchall()
             stale = con.execute(
@@ -1573,19 +1626,21 @@ def paper_summary() -> dict[str, Any]:
     hits = 0
     brier_sum = 0.0
     n = 0
+    brier_n = 0
     paper_pnl = 0.0
     bets = 0
     spread_paid = 0.0
     buckets: dict[str, dict[str, float]] = {}
     for row in resolved:
         outcome_up = 1.0 if row["outcome"] == "UP" else 0.0
+        if row["decision"] in ("UP", "DOWN") and row["outcome"] in ("UP", "DOWN"):
+            n += 1
+            if row["decision"] == row["outcome"]:
+                hits += 1
         if row["p_up"] is not None:
             p_up = float(row["p_up"])
             brier_sum += (p_up - outcome_up) ** 2
-            n += 1
-            predicted = "UP" if p_up >= 0.5 else "DOWN"
-            if predicted == row["outcome"]:
-                hits += 1
+            brier_n += 1
             label = _bucket_label(p_up)
             bucket = buckets.setdefault(label, {"n": 0, "predicted": 0.0, "up": 0.0})
             bucket["n"] += 1
@@ -1622,7 +1677,7 @@ def paper_summary() -> dict[str, Any]:
         "directionHits": hits,
         "directionN": n,
         "hitRate": (hits / n) if n else None,
-        "brier": (brier_sum / n) if n else None,
+        "brier": (brier_sum / brier_n) if brier_n else None,
         "paperBets": bets,
         "paperPnlPerShare": paper_pnl if bets else None,
         "spreadPaidPerShare": (spread_paid / bets) if bets else None,
@@ -1892,13 +1947,13 @@ def decision_board() -> dict[str, Any]:
         with database() as con:
             current = con.execute(
                 """SELECT window_start, recorded_at, decision, locked, decision_elapsed, confidence,
-                          price_to_beat, live_price, ask_up, ask_down, p_up, outcome, final_price
+                          price_to_beat, live_price, spot, strike, ask_up, ask_down, p_up, outcome, final_price
                    FROM window_log WHERE window_start=?""",
                 (start,),
             ).fetchone()
             posts = con.execute(
                 """SELECT p.window_start, p.verdict, p.why, p.payload, w.decision, w.confidence, w.recorded_at,
-                          w.decision_elapsed, w.price_to_beat, w.live_price, w.final_price, w.outcome, w.ask_up, w.ask_down
+                          w.decision_elapsed, w.price_to_beat, w.live_price, w.spot, w.strike, w.final_price, w.outcome, w.ask_up, w.ask_down
                    FROM window_postmortem p JOIN window_log w ON w.window_start=p.window_start
                    ORDER BY p.window_start DESC LIMIT 40"""
             ).fetchall()
@@ -1915,8 +1970,8 @@ def decision_board() -> dict[str, Any]:
                 "confidence": row["confidence"],
                 "decisionAt": row["recorded_at"],
                 "elapsed": row["decision_elapsed"],
-                "priceToBeat": row["price_to_beat"],
-                "livePrice": row["live_price"],
+                "priceToBeat": row["price_to_beat"] if row["price_to_beat"] is not None else row["strike"],
+                "livePrice": row["live_price"] if row["live_price"] is not None else row["spot"],
                 "finalPrice": row["final_price"],
                 "outcome": row["outcome"],
                 "verdict": row["verdict"],
@@ -1952,8 +2007,8 @@ def decision_board() -> dict[str, Any]:
         "decision": reading,
         "decisionAt": None if not current else current["recorded_at"],
         "confidence": confidence,
-        "priceToBeat": None if not current else current["price_to_beat"],
-        "livePrice": None if not current else current["live_price"],
+        "priceToBeat": None if not current else (current["price_to_beat"] if current["price_to_beat"] is not None else current["strike"]),
+        "livePrice": None if not current else (current["live_price"] if current["live_price"] is not None else current["spot"]),
         "askUp": None if not current else current["ask_up"],
         "askDown": None if not current else current["ask_down"],
         "pending": not locked,

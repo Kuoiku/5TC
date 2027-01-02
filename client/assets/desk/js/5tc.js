@@ -402,9 +402,13 @@
     }
     const shownLive = freshLive || btcPrice(state.lastLive);
     $('btcPrice').textContent = shownLive ? btcText(shownLive, 2) : 'sin dato';
+    paintWindowChange(shownLive, windowStart);
     if (state.ticker) {
       const c = Number(state.ticker.priceChangePercent);
-      const node = $('priceChange'); node.textContent = pct(c); node.className = 'change ' + (c > 0 ? 'up' : c < 0 ? 'down' : 'neutral');
+      if ($('change24h')) {
+        $('change24h').textContent = pct(c);
+        $('change24h').className = c > 0 ? 'up' : c < 0 ? 'down' : '';
+      }
       $('high24').textContent = money(Number(state.ticker.highPrice), 0);
       $('low24').textContent = money(Number(state.ticker.lowPrice), 0);
       $('vol24').textContent = compact(Number(state.ticker.quoteVolume));
@@ -420,6 +424,27 @@
     renderConnection();
   }
 
+  function shownBeatForWindow(windowStart) {
+    const sameWindow = state.twap && Number(state.twap.windowStart) === windowStart;
+    const freshBeat = sameWindow ? btcPrice(state.twap.priceToBeat || state.twap.strike) : null;
+    if (freshBeat) {
+      state.lastBeat = freshBeat;
+      state.lastBeatWindow = windowStart;
+    }
+    return freshBeat || (state.lastBeatWindow === windowStart ? btcPrice(state.lastBeat) : null);
+  }
+  function paintWindowChange(shownLive, windowStart) {
+    const node = $('priceChange');
+    if (!node) return;
+    const move = FiveTC.windowMovePct(shownLive, shownBeatForWindow(windowStart));
+    if (move == null) {
+      node.textContent = 'sin dato';
+      node.className = 'change neutral';
+      return;
+    }
+    node.textContent = pct(move);
+    node.className = 'change ' + (move > 0 ? 'up' : move < 0 ? 'down' : 'neutral');
+  }
   function percentLookback(price, rows, seconds, nowSec) {
     if (!valid(price) || !rows || rows.length < 2) return null;
     const closed = FiveTC.closedRows(rows, 60, nowSec);
@@ -580,14 +605,25 @@
     paintSignal(result);
     renderDecision();
   }
+  function paintDecisionCard(reading) {
+    const action = reading && reading.action ? reading.action : 'WAIT';
+    const tone = action === 'UP' ? 'up' : action === 'DOWN' ? 'down' : 'wait';
+    if ($('signalWord')) $('signalWord').textContent = action;
+    if ($('engineStatus')) $('engineStatus').textContent = action;
+    if ($('signalCore')) $('signalCore').className = 'signal-core ' + tone;
+    if ($('signalSubtitle')) {
+      if ((action === 'UP' || action === 'DOWN') && valid(reading.confidence)) {
+        $('signalSubtitle').textContent = 'CONFIANZA ' + (reading.confidence * 100).toFixed(1) + '%';
+      } else if (action === 'UP' || action === 'DOWN') {
+        $('signalSubtitle').textContent = 'CONFIANZA sin dato';
+      } else if (action === 'WAIT') {
+        $('signalSubtitle').textContent = 'ANTES DE 3:00';
+      } else {
+        $('signalSubtitle').textContent = 'SIN DECISIÓN BLOQUEADA';
+      }
+    }
+  }
   function paintSignal(result) {
-    const direction = result.direction || 'WAIT';
-    $('signalWord').textContent = direction;
-    $('engineStatus').textContent = result.blocked ? 'BLOQUEADO' : direction;
-    $('signalSubtitle').textContent = result.blocked && (!state.rows['1m'] || !state.price)
-      ? 'SIN DATOS'
-      : direction === 'UP' ? 'SESGO ALCISTA' : direction === 'DOWN' ? 'SESGO BAJISTA' : 'SIN VENTAJA CLARA';
-    $('signalCore').className = 'signal-core ' + direction.toLowerCase() + (result.blocked ? ' blocked' : '');
     const score = result.score;
     $('signalScore').textContent = valid(score) ? (score > 0 ? '+' : '') + score.toFixed(0) + ' / 100' : 'sin dato / 100';
     $('scoreFill').style.width = valid(score) ? Math.min(100, Math.abs(score)) + '%' : '0%';
@@ -825,6 +861,7 @@
         officialStrike: !!model.official, officialPrice: !!(state.twap && btcPrice(state.twap.livePrice) && !state.twap.liveStale), geoblocked: !!(state.geoblock && state.geoblock.blocked), priceAgeMs
     });
     const action = reading.action;
+    paintDecisionCard(reading);
     $('decisionAction').textContent = action;
     $('decisionAction').className = 'decision-action ' + (action === 'UP' ? 'up' : action === 'DOWN' ? 'down' : 'abstain');
     if ($('decisionConfidence')) {
@@ -872,6 +909,7 @@
     }
     const shownBeat = freshBeat || (state.lastBeatWindow === windowStart ? btcPrice(state.lastBeat) : null);
     $('heroStrikeValue').textContent = shownBeat ? btcText(shownBeat, 2) : 'sin dato';
+    paintWindowChange(btcPrice(state.twap && state.twap.livePrice) || btcPrice(state.lastLive), windowStart);
     const check = state.twap && state.twap.priceCheck;
     if ($('liveMatchDot')) $('liveMatchDot').className = 'match-dot' + (check && check.liveMatch && !(state.twap && state.twap.liveStale) ? ' ok' : '');
     if ($('beatMatchDot')) $('beatMatchDot').className = 'match-dot' + (check && check.priceToBeatMatch ? ' ok' : '');
@@ -950,12 +988,13 @@
       $('historyList').innerHTML = rows.length ? rows.map(item => {
         const when = item.decisionAt || '';
         const side = item.decision === 'UP' || item.decision === 'DOWN' ? item.decision : 'ABSTENERSE';
-        const conf = (side === 'UP' || side === 'DOWN') && valid(item.confidence) ? ' · confianza ' + (item.confidence * 100).toFixed(1) + '%' : '';
+        const confValue = Number(item.confidence);
+        const conf = (side === 'UP' || side === 'DOWN') && Number.isFinite(confValue) ? ' · confianza ' + (confValue * 100).toFixed(1) + '%' : '';
         return '<div class="history-item"><b>' + escapeHTML(side) + '</b> · ' + escapeHTML(item.outcome || 'sin dato')
           + conf + ' · ' + escapeHTML(when)
-          + '<br>Price to beat ' + (valid(item.priceToBeat) ? money(item.priceToBeat, 2) : 'sin dato')
-          + ' · precio al decidir ' + (valid(item.livePrice) ? money(item.livePrice, 2) : 'sin dato')
-          + ' · final ' + (valid(item.finalPrice) ? money(item.finalPrice, 2) : 'sin dato')
+          + '<br>Price to beat ' + btcText(item.priceToBeat, 2)
+          + ' · precio al decidir ' + btcText(item.livePrice, 2)
+          + ' · final ' + btcText(item.finalPrice, 2)
           + '<br>' + escapeHTML(item.why || '') + '</div>';
       }).join('') : '<div class="paper-line">Historial: esperando ventanas resueltas.</div>';
     }
@@ -978,6 +1017,7 @@
       state.marketStart = start;
       const mascot = $('mascot'); mascot.classList.remove('market-change'); void mascot.offsetWidth; mascot.classList.add('market-change');
       $('windowStatus').textContent = 'NUEVA VENTANA';
+      paintDecisionCard({action: 'WAIT', confidence: null});
       if ($('decisionAction')) {
         $('decisionAction').textContent = 'WAIT';
         $('decisionAction').className = 'decision-action abstain';

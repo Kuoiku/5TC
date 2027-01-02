@@ -115,6 +115,17 @@ class PolyPrices {
     return quote;
   }
 
+  Future<(double?, double?)> closedPrices(int start) async {
+    try {
+      final event = await gammaEvent('btc-updown-5m-$start');
+      final meta = event?['eventMetadata'];
+      if (meta is! Map) return (null, null);
+      return (positivePrice(meta['priceToBeat']), positivePrice(meta['finalPrice']));
+    } catch (_) {
+      return (null, null);
+    }
+  }
+
   Future<Map<String, dynamic>?> gammaEvent(String slug) async {
     final payload = await _get(gammaEventsUri(slug));
     if (payload is! List || payload.isEmpty || payload.first is! Map) return null;

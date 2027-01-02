@@ -62,7 +62,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
         self.assertEqual(data["app"], "5TC")
-        self.assertEqual(data["version"], "2.5.2")
+        self.assertEqual(data["version"], "2.5.3")
 
     def test_visit_and_comment_persistence(self):
         status, _, _ = self.request("POST", "/api/visit", {"path": "/"})
@@ -396,6 +396,60 @@ class ServerTests(unittest.TestCase):
         server.COMMENT_ATTEMPTS["old-fingerprint"] = [now - 5000]
         server.prune_comment_attempts(now)
         self.assertNotIn("old-fingerprint", server.COMMENT_ATTEMPTS)
+
+    def test_paper_history_keeps_prices_and_scores_public_decisions(self):
+        start = 1_700_000_000
+        with server.database() as con:
+            con.execute("DELETE FROM window_postmortem WHERE window_start IN (?, ?)", (start, start + 300))
+            con.execute("DELETE FROM window_log WHERE window_start IN (?, ?)", (start, start + 300))
+            con.execute(
+                """INSERT INTO window_log(
+                    window_start, recorded_at, strike, strike_source, spot, p_up, decision, outcome,
+                    price_to_beat, live_price, final_price, locked, confidence
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (start, "2027-01-02T04:13:01+00:00", 47137.60, "polymarket", 47120.10, None, "DOWN", "DOWN",
+                 47137.60, 47120.10, 47091.33, 1, 0.57),
+            )
+            con.execute(
+                """INSERT INTO window_log(
+                    window_start, recorded_at, strike, strike_source, spot, decision, outcome,
+                    price_to_beat, live_price, final_price, locked, confidence
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (start + 300, "2027-01-02T04:18:01+00:00", 47091.33, "polymarket", None, "UP", "UP",
+                 None, None, None, 1, 0.62),
+            )
+            con.execute(
+                "INSERT INTO window_tick(window_start, elapsed, captured_at, live_price, price_to_beat) VALUES (?,?,?,?,?)",
+                (start + 300, 180, "2027-01-02T04:18:01+00:00", 47100.25, 47091.33),
+            )
+            for window in (start, start + 300):
+                con.execute(
+                    "INSERT INTO window_postmortem(window_start, created_at, verdict, why, payload) VALUES (?,?,?,?,?)",
+                    (window, "2027-01-02T04:20:00+00:00", "acierto", "La lectura pública coincidió.", "{}"),
+                )
+        server.fill_missing_window_prices(start + 300, 47108.39, 47091.33)
+        status, data, _ = self.request("GET", "/api/paper")
+        self.assertEqual(status, 200)
+        history = {row["windowStart"]: row for row in data["board"]["history"]}
+        self.assertAlmostEqual(history[start]["priceToBeat"], 47137.60)
+        self.assertAlmostEqual(history[start]["livePrice"], 47120.10)
+        self.assertAlmostEqual(history[start]["finalPrice"], 47091.33)
+        self.assertAlmostEqual(history[start + 300]["priceToBeat"], 47091.33)
+        self.assertAlmostEqual(history[start + 300]["livePrice"], 47100.25)
+        self.assertAlmostEqual(history[start + 300]["finalPrice"], 47108.39)
+        decided = [row for row in server.paper_rows() if row["decision"] in ("UP", "DOWN") and row["outcome"] in ("UP", "DOWN")]
+        hits = sum(1 for row in decided if row["decision"] == row["outcome"])
+        self.assertGreaterEqual(data["directionN"], 2)
+        self.assertGreaterEqual(data["directionHits"], 2)
+        self.assertEqual(data["directionHits"], sum(
+            1 for row in server.paper_rows()
+            if row["outcome"] and row["decision"] in ("UP", "DOWN") and row["decision"] == row["outcome"]
+        ))
+        self.assertEqual(data["directionN"], len([
+            row for row in server.paper_rows()
+            if row["outcome"] and row["decision"] in ("UP", "DOWN")
+        ]))
+        self.assertEqual(hits, sum(1 for row in decided if row["decision"] == row["outcome"]))
 
 
 if __name__ == "__main__":

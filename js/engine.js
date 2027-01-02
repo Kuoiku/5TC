@@ -401,10 +401,17 @@
     return {action: 'sin dato', confidence: null, current: true};
   }
 
+  function windowMovePct(live, beat) {
+    const price = Number(live);
+    const barrier = Number(beat);
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(barrier) || barrier <= 0) return null;
+    return (price - barrier) / barrier * 100;
+  }
+
   root.FiveTC = {
     WEIGHTS, THRESHOLD, MIN_COVERAGE, EMA_ATR_SCALE, MOMENTUM_BARS, MOMENTUM_SCALE,
     MIN_FLOW_NOTIONAL, MIN_BOOK_DEPTH_USD, MAX_SPREAD, EXPENSIVE_ASK, MAX_QUOTE_AGE_MS, MIN_SECONDS_LEFT,
     closedRows, windowStartSec, polymarketSlug, emaTrendUnit, volumeConfirmation, flowFromTrades, createFlowWindow, bookUnit,
-    computeBias, marketMicro, decide, feeLabel, probUp, feeCost, tradeEvaluation, parseGdeltDate, candleFresh, windowReading
+    computeBias, marketMicro, decide, feeLabel, probUp, feeCost, tradeEvaluation, parseGdeltDate, candleFresh, windowReading, windowMovePct
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

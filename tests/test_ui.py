@@ -58,7 +58,7 @@ class UITests(unittest.TestCase):
         self.assertNotIn("client\" / \"build\" / \"web", server)
 
     def test_version_file(self):
-        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.5.2")
+        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.5.3")
         self.assertNotIn("la lectura pública es WAIT", html := (ROOT / "index.html").read_text(encoding="utf-8"))
         self.assertIn("lectura del modelo", html)
         css = (ROOT / "css/5tc.css").read_text(encoding="utf-8")
@@ -67,6 +67,17 @@ class UITests(unittest.TestCase):
         script = (ROOT / "js/5tc.js").read_text(encoding="utf-8")
         self.assertNotIn("loadTradingView", script)
         self.assertNotIn("chartLast", script)
+        self.assertIn("paintDecisionCard", script)
+        self.assertIn("windowMovePct", script)
+        self.assertIn("change24h", html)
+        self.assertIn("id=\"change24h\"", html)
+        self.assertIn(">24h<", html)
+        self.assertNotIn("SESGO BAJISTA", script)
+        self.assertNotIn("SESGO ALCISTA", script)
+        self.assertIn("CONTEXTO TÉCNICO", html)
+        self.assertIn("DECISIÓN DEL MODELO", html)
+        self.assertIn("btcText(item.priceToBeat", script)
+        self.assertIn("(precio en vivo − price to beat) / price to beat", html)
 
 
 if __name__ == "__main__":

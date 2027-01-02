@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'book_store.dart';
+import 'paper_stats.dart';
 import 'poly_prices.dart';
 
 import 'package:five_tc_brain/decide.dart';
@@ -55,6 +56,38 @@ class LiveDesk {
           ..clear()
           ..addAll(parsed.whereType<Map>().map((item) => Map<String, dynamic>.from(item)));
       }
+    }
+  }
+
+  final Map<int, int> _priceBackfillAt = {};
+
+  Future<void> backfillHistoryPrices() async {
+    var changed = false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final recent = _resolved.length <= 12 ? _resolved : _resolved.sublist(_resolved.length - 12);
+    for (final row in recent) {
+      final start = row['windowStart'];
+      if (start is! num) continue;
+      final window = start.toInt();
+      final missingBeat = paperPrice(row['price_to_beat']) == null;
+      final missingFinal = paperPrice(row['final_price']) == null;
+      if (!missingBeat && !missingFinal) continue;
+      final lastTry = _priceBackfillAt[window];
+      if (lastTry != null && now - lastTry < 30000) continue;
+      _priceBackfillAt[window] = now;
+      final closed = await _poly.closedPrices(window);
+      if (missingBeat && closed.$1 != null) {
+        row['price_to_beat'] = closed.$1;
+        changed = true;
+      }
+      if (missingFinal && closed.$2 != null) {
+        row['final_price'] = closed.$2;
+        changed = true;
+      }
+    }
+    if (changed) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('resolvedWindows', jsonEncode(_resolved));
     }
   }
 
@@ -141,6 +174,12 @@ class LiveDesk {
       if (askUp != null) await prefs.setDouble('$key-ask-up', askUp);
       if (askDown != null) await prefs.setDouble('$key-ask-down', askDown);
       await prefs.setInt('$key-elapsed', elapsed);
+      if (beat != null) await prefs.setDouble('$key-beat', beat);
+      if (live != null) await prefs.setDouble('$key-live', live);
+    }
+    if (locked) {
+      if (beat != null && prefs.getDouble('$key-beat') == null) await prefs.setDouble('$key-beat', beat);
+      if (live != null && prefs.getDouble('$key-live') == null) await prefs.setDouble('$key-live', live);
     }
     if (elapsed >= 180 && elapsed < 300 && _bookSecond != now) {
       _bookSecond = now;
@@ -181,13 +220,17 @@ class LiveDesk {
     final askUp = prefs.getDouble('$key-ask-up');
     final askDown = prefs.getDouble('$key-ask-down');
     final report = postmortem(side: prefs.getString('$key-side') ?? 'WAIT', outcome: outcome, pUp: p, pMarket: market);
+    final closed = await _poly.closedPrices(previous);
+    final beat = prefs.getDouble('$key-beat') ?? closed.$1;
+    final liveAtDecision = prefs.getDouble('$key-live');
+    final finalPrice = closed.$2;
     final row = {
       'bid_up': null,
       'ask_up': askUp,
       'bid_down': null,
       'ask_down': askDown,
-      'price_to_beat': null,
-      'spot': null,
+      'price_to_beat': beat,
+      'spot': liveAtDecision,
       'p_up': p,
       'window_start': previous,
       'recorded_at': DateTime.fromMillisecondsSinceEpoch((previous + (prefs.getInt('$key-elapsed') ?? 180)) * 1000, isUtc: true).toIso8601String(),
@@ -211,9 +254,13 @@ class LiveDesk {
       'cross_side': prefs.getString('$key-cross-side'),
       'p_cross': market,
       'decision': prefs.getString('$key-side') ?? 'WAIT',
+      'confidence': prefs.getDouble('$key-conf'),
       'decisionAt': DateTime.fromMillisecondsSinceEpoch((previous + (prefs.getInt('$key-elapsed') ?? 180)) * 1000, isUtc: true).toIso8601String(),
       'why': 'Post-mortem ${report['verdict']}. Resultado $outcome.',
       'windowStart': previous,
+      'price_to_beat': beat,
+      'spot': liveAtDecision,
+      'final_price': finalPrice,
     });
     await prefs.setBool('$key-resolved', true);
     await prefs.setInt('windows', _resolved.length);

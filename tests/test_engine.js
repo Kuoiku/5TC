@@ -40,6 +40,11 @@ assert.deepStrictEqual(F.windowReading(480000, {windowStart: 300, locked: true, 
 assert.deepStrictEqual(F.windowReading(480000, {windowStart: 300, locked: false, decision: 'WAIT', confidence: null}), {action: 'sin dato', confidence: null, current: true});
 assert.strictEqual(F.polymarketSlug(300000), 'btc-updown-5m-300');
 assert.strictEqual(F.windowStartSec(1_700_000_123_000), Math.floor(1_700_000_123_000 / 300000) * 300);
+assert.ok(Math.abs(F.windowMovePct(47085.83, 47108.39) - ((47085.83 - 47108.39) / 47108.39 * 100)) < 1e-9);
+assert.ok(F.windowMovePct(47120, 47100) > 0);
+assert.strictEqual(F.windowMovePct(47085.83, null), null);
+assert.strictEqual(F.windowMovePct(null, 47108.39), null);
+assert.strictEqual(F.windowMovePct(47085.83, 0), null);
 
 assert.strictEqual(F.emaTrendUnit(110, 100, 100), F.emaTrendUnit(11, 10, 10));
 assert.ok(Math.abs(F.emaTrendUnit(100.5, 100, 100)) < 0.2);

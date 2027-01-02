@@ -18,6 +18,14 @@ class PriceFetchTests(unittest.TestCase):
         self.assertNotIn("events?slug=btc-updown-5m-$start'", host)
         self.assertIn("poly_prices.dart", live)
         self.assertNotIn("twapLookbackSeconds': '60',\n      'variant': 'fiveminute',\n    });\n    final res = await http.get(uri)", live)
+        self.assertIn("$key-beat", live)
+        self.assertIn("$key-live", live)
+        self.assertIn("final_price", live)
+        host = (ROOT / "client/lib/desk_host_io.dart").read_text(encoding="utf-8")
+        self.assertIn("paperHitCounts", host)
+        self.assertIn("final_price", host)
+        self.assertNotIn("'directionHits': 0", host)
+        self.assertNotIn("'finalPrice': null", host)
 
     def test_desk_never_formats_a_missing_price_as_zero(self):
         script = (ROOT / "js/5tc.js").read_text(encoding="utf-8")

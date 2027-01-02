@@ -3,7 +3,7 @@ name: Release 5TC
 on:
   push:
     tags:
-      - "v2.5.2"
+      - "v2.5.3"
   workflow_dispatch:
 
 permissions:
@@ -49,11 +49,11 @@ jobs:
           flutter build windows --release
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.5.2.zip
+        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.5.3.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: 5TC-windows-v2.5.2.zip
+          path: 5TC-windows-v2.5.3.zip
 
   source:
     runs-on: ubuntu-latest
@@ -61,13 +61,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Source zip
         run: |
-          git archive --format=zip --output=5TC-v2.5.2-source.zip HEAD
-          unzip -l 5TC-v2.5.2-source.zip | grep -E '(^|/)\.env$' && exit 1 || true
-          unzip -l 5TC-v2.5.2-source.zip | grep -F '.env.example'
+          git archive --format=zip --output=5TC-v2.5.3-source.zip HEAD
+          unzip -l 5TC-v2.5.3-source.zip | grep -E '(^|/)\.env$' && exit 1 || true
+          unzip -l 5TC-v2.5.3-source.zip | grep -F '.env.example'
       - uses: actions/upload-artifact@v4
         with:
           name: source
-          path: 5TC-v2.5.2-source.zip
+          path: 5TC-v2.5.3-source.zip
 
   release:
     needs: [android, windows, source]
@@ -83,17 +83,17 @@ jobs:
         with:
           name: source
       - name: Rename APK
-        run: mv app-release.apk 5TC-android-v2.5.2.apk
+        run: mv app-release.apk 5TC-android-v2.5.3.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.5.2
-          name: 5TC v2.5.2
+          tag_name: v2.5.3
+          name: 5TC v2.5.3
           files: |
-            5TC-android-v2.5.2.apk
-            5TC-windows-v2.5.2.zip
-            5TC-v2.5.2-source.zip
+            5TC-android-v2.5.3.apk
+            5TC-windows-v2.5.3.zip
+            5TC-v2.5.3-source.zip
           body: |
-            5TC v2.5.2. El APK y el EXE muestran el TWAP de Polymarket y el price to beat oficial al abrir la ventana. Un precio ausente ya no aparece como $0.00.
+            5TC v2.5.3. Lectura Binance muestra la decisión del modelo. El porcentaje junto al precio en vivo es el movimiento contra el price to beat. El historial guarda los precios de cada ventana y el acierto en papel.
             Descarga el APK para Android, el ZIP para Windows o el código fuente.
             En Android hay que permitir instalar apps de origen desconocido.
             En Windows hace falta Microsoft Edge WebView2. SmartScreen puede avisar porque el ejecutable no está firmado: Más información, luego Ejecutar de todas formas.
