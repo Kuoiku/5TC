@@ -36,6 +36,7 @@ class _DeskViewState extends State<DeskView> {
       final controller = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(const Color(0xFF030712))
+        ..enableZoom(false)
         ..loadRequest(Uri.parse(widget.url));
       if (mounted) setState(() => _android = controller);
     } catch (error) {

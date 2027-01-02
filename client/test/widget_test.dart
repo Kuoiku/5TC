@@ -9,6 +9,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('Política y privacidad'), findsOneWidget);
-    expect(find.text('Acepto y entro'), findsOneWidget);
+    expect(find.text('Acepto'), findsOneWidget);
   });
 }

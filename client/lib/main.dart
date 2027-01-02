@@ -75,6 +75,9 @@ class _DeskShellState extends State<DeskShell> {
     if (_url == null || _url!.isEmpty) {
       return const Scaffold(backgroundColor: Color(0xFF030712), body: SizedBox.shrink());
     }
-    return Scaffold(backgroundColor: const Color(0xFF030712), body: DeskView(url: _url!));
+    return Scaffold(
+      backgroundColor: const Color(0xFF030712),
+      body: SafeArea(child: DeskView(url: _url!)),
+    );
   }
 }

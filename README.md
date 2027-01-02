@@ -1,26 +1,26 @@
-# 5TC v2.3 — Mesa BTC a 5 minutos
+# 5TC v2.4 — Mesa BTC a 5 minutos
 
 5TC muestra el mercado Bitcoin Up/Down de cinco minutos de Polymarket. No envía órdenes y no pide wallet.
 
-La pantalla vuelve a ser la mesa de v1.11: mismos paneles, indicadores y colores. Por dentro se mantienen las reglas de v2.
+La pantalla conserva los colores y los indicadores de v1.11. El gráfico TradingView ya no está. Por dentro se mantienen las reglas de v2.
 
 Hay tres formas de usarlo:
 
-- Android: descarga el APK de la [versión 2.3](https://github.com/Kuoiku/5TC/releases/tag/v2.3).
+- Android: descarga el APK de la [versión 2.4](https://github.com/Kuoiku/5TC/releases/tag/v2.4).
 - Windows: descarga el ZIP de esa misma página. Hace falta Microsoft Edge WebView2, que ya viene en Windows 11 y en Windows 10 actualizado.
 - Web: la mesa publicada sigue recogiendo ventanas aunque cierres el navegador.
 
 ## Android
 
-1. En el teléfono, abre la página de la versión 2.3 y descarga `5TC-android-v2.3.apk`.
+1. En el teléfono, abre la página de la versión 2.4 y descarga `5TC-android-v2.4.apk`.
 2. Android puede bloquear la instalación. Entra en Ajustes y permite instalar aplicaciones de esa fuente, por ejemplo el navegador o Archivos. El nombre del menú cambia según el teléfono: “Instalar apps desconocidas” u “Orígenes desconocidos”.
 3. Abre el archivo descargado y pulsa Instalar.
-4. La primera vez, lee Política y privacidad y pulsa Acepto y entro.
+4. La primera vez, lee Política y privacidad y pulsa Acepto. El botón queda fijo abajo.
 5. La recogida de datos funciona mientras la app está abierta. Si cierras la app, Android detiene esa recogida. No hay un servicio en primer plano.
 
 ## Windows
 
-1. Descarga `5TC-windows-v2.3.zip`.
+1. Descarga `5TC-windows-v2.4.zip`.
 2. Clic derecho, Extraer todo.
 3. Abre `five_tc.exe`.
 4. Si Windows SmartScreen dice que protegió el equipo, pulsa Más información y luego Ejecutar de todas formas. El aviso sale porque el ejecutable no está firmado con un certificado de pago.

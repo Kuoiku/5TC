@@ -10,7 +10,6 @@ class UITests(unittest.TestCase):
         for needle in (
             "PRICE TO BEAT",
             "POLYMARKET",
-            "TRADINGVIEW",
             "RSI",
             "MACD",
             "BOLLINGER",
@@ -23,7 +22,8 @@ class UITests(unittest.TestCase):
             "HISTORIAL Y LECCIONES",
             "MODELO APRENDIDO",
             "Política y privacidad",
-            "Acepto y entro",
+            "Acepto",
+            "policyScroll",
             "LEARN",
             "liveMatchDot",
             "beatMatchDot",
@@ -35,6 +35,9 @@ class UITests(unittest.TestCase):
         self.assertNotIn("Comprobación Polymarket", html)
         self.assertNotIn("Polymarket restringe operar", html)
         self.assertNotIn("geoBanner", html)
+        self.assertNotIn("tv_chart", html)
+        self.assertNotIn("TRADINGVIEW", html)
+        self.assertNotIn("Gráfico TradingView", html)
         policy = html.split('id="policyGate"', 1)[1].split('class="app-shell"', 1)[0]
         self.assertIn("No envía órdenes", policy)
         self.assertIn("Estados Unidos", policy)
@@ -55,7 +58,13 @@ class UITests(unittest.TestCase):
         self.assertNotIn("client\" / \"build\" / \"web", server)
 
     def test_version_file(self):
-        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.3")
+        self.assertEqual((ROOT / "VERSION.txt").read_text(encoding="utf-8").strip(), "5TC_V2.4")
+        css = (ROOT / "css/5tc.css").read_text(encoding="utf-8")
+        self.assertIn("policy-scroll", css)
+        self.assertIn("safe-area-inset-bottom", css)
+        script = (ROOT / "js/5tc.js").read_text(encoding="utf-8")
+        self.assertNotIn("loadTradingView", script)
+        self.assertNotIn("chartLast", script)
 
 
 if __name__ == "__main__":

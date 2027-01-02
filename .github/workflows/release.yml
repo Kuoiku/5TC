@@ -3,7 +3,7 @@ name: Release 5TC
 on:
   push:
     tags:
-      - "v2.3"
+      - "v2.4"
   workflow_dispatch:
 
 permissions:
@@ -49,14 +49,28 @@ jobs:
           flutter build windows --release
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.3.zip
+        run: Compress-Archive -Path client/build/windows/x64/runner/Release/* -DestinationPath 5TC-windows-v2.4.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: 5TC-windows-v2.3.zip
+          path: 5TC-windows-v2.4.zip
+
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source zip
+        run: |
+          git archive --format=zip --output=5TC-v2.4-source.zip HEAD
+          unzip -l 5TC-v2.4-source.zip | grep -E '(^|/)\.env$' && exit 1 || true
+          unzip -l 5TC-v2.4-source.zip | grep -F '.env.example'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: 5TC-v2.4-source.zip
 
   release:
-    needs: [android, windows]
+    needs: [android, windows, source]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -65,17 +79,21 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
       - name: Rename APK
-        run: mv app-release.apk 5TC-android-v2.3.apk
+        run: mv app-release.apk 5TC-android-v2.4.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3
-          name: 5TC v2.3
+          tag_name: v2.4
+          name: 5TC v2.4
           files: |
-            5TC-android-v2.3.apk
-            5TC-windows-v2.3.zip
+            5TC-android-v2.4.apk
+            5TC-windows-v2.4.zip
+            5TC-v2.4-source.zip
           body: |
-            5TC v2.3. La mesa de v1.11, con el punto de coincidencia, los avisos en Política y privacidad, la confianza solo junto a UP o DOWN, y WAIT al cierre de cada ventana.
-            Descarga el APK para Android o el ZIP para Windows.
+            5TC v2.4. El botón Acepto de Política y privacidad queda fijo abajo en cualquier pantalla. Sale el gráfico TradingView y el resto de la mesa se reordena.
+            Descarga el APK para Android, el ZIP para Windows o el código fuente.
             En Android hay que permitir instalar apps de origen desconocido.
             En Windows hace falta Microsoft Edge WebView2. SmartScreen puede avisar porque el ejecutable no está firmado: Más información, luego Ejecutar de todas formas.

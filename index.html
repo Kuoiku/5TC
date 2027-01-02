@@ -6,29 +6,32 @@
   <meta name="theme-color" content="#030712">
   <meta name="description" content="5TC, terminal en tiempo real para análisis de Bitcoin y mercados UP/DOWN de cinco minutos.">
   <title>5TC // BTC 5-minute terminal</title>
-  <link rel="preconnect" href="https://s3.tradingview.com" crossorigin>
   <link rel="preconnect" href="https://data-api.binance.vision" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/5tc.css?v=2.3">
+  <link rel="stylesheet" href="/css/5tc.css?v=2.4">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
 
   <div class="policy-gate" id="policyGate">
     <section class="panel policy-card">
-      <div class="panel-kicker">5TC · UNA VEZ EN ESTE APARATO</div>
-      <h2>Política y privacidad</h2>
-      <p>5TC es una mesa de lectura. No envía órdenes, no pide wallet, no conecta una wallet y no mueve dinero. No guarda claves de trading.</p>
-      <p>La decisión UP, DOWN o ABSTENERSE es una lectura del mercado BTC de cinco minutos. ABSTENERSE es el WAIT público mientras no hay una ventaja demostrada. No es una recomendación de inversión ni una probabilidad garantizada. Nada de esta pantalla es una recomendación de compra.</p>
-      <p>El precio de resolución es el TWAP Chainlink de 60 segundos. Esta versión usa el historial público que publica Polymarket, porque el stream directo de Chainlink pide credenciales de pago. El gráfico, el spot, el flujo y el libro de Binance no son el precio Chainlink de resolución ni el precio ejecutable de Polymarket. Comprar un contrato sería cruzar el ask. El spot de Binance puede diferir.</p>
-      <p>La lectura técnica de Binance es un sesgo heurístico, no una probabilidad y no una orden. Funding, open interest y Fear &amp; Greed no votan. Un RSI alto o bajo no es una orden de reversión. Fear &amp; Greed es un dato diario y no es una señal de 5 minutos. Mark e index son del perpetuo: no son Chainlink ni el spot. Los titulares de GDELT son externos y no se verifican uno a uno.</p>
-      <p>El holdout del modelo reentrenado no demostró ventaja frente al mercado después de comisión, así que la puerta pública permanece cerrada. Sin ventaja estadística tras comisión, la lectura pública es WAIT. Un precio, un indicador o una noticia pueden fallar. Cuando faltan, la casilla dice sin dato y no se inventa el número.</p>
-      <p>Los comentarios se guardan en el servidor cuando usas la web publicada. No incluyas contraseñas ni claves. En el teléfono y en Windows, la aceptación de esta política queda solo en este aparato.</p>
-      <p>Polymarket puede restringir el uso según la región, incluido Estados Unidos. La mesa comprueba esa restricción por dentro y no la muestra en el escritorio. Tú decides si abres esa plataforma. Esta pantalla sigue siendo solo lectura aunque no figure restricción.</p>
-      <p>La probabilidad experimental, el score y cualquier lado UP o DOWN no garantizan el resultado. La mesa no envía la orden. No se recomienda apostar. La operación real está deshabilitada. El registro en papel no autoriza dinero real.</p>
-      <button class="neon-button" id="policyAccept" type="button">Acepto y entro</button>
+      <div class="policy-scroll" id="policyScroll">
+        <div class="panel-kicker">5TC · UNA VEZ EN ESTE APARATO</div>
+        <h2>Política y privacidad</h2>
+        <p>5TC es una mesa de lectura. No envía órdenes, no pide wallet, no conecta una wallet y no mueve dinero. No guarda claves de trading.</p>
+        <p>La decisión UP, DOWN o ABSTENERSE es una lectura del mercado BTC de cinco minutos. ABSTENERSE es el WAIT público mientras no hay una ventaja demostrada. No es una recomendación de inversión ni una probabilidad garantizada. Nada de esta pantalla es una recomendación de compra.</p>
+        <p>El precio de resolución es el TWAP Chainlink de 60 segundos. Esta versión usa el historial público que publica Polymarket, porque el stream directo de Chainlink pide credenciales de pago. El gráfico, el spot, el flujo y el libro de Binance no son el precio Chainlink de resolución ni el precio ejecutable de Polymarket. Comprar un contrato sería cruzar el ask. El spot de Binance puede diferir.</p>
+        <p>La lectura técnica de Binance es un sesgo heurístico, no una probabilidad y no una orden. Funding, open interest y Fear &amp; Greed no votan. Un RSI alto o bajo no es una orden de reversión. Fear &amp; Greed es un dato diario y no es una señal de 5 minutos. Mark e index son del perpetuo: no son Chainlink ni el spot. Los titulares de GDELT son externos y no se verifican uno a uno.</p>
+        <p>El holdout del modelo reentrenado no demostró ventaja frente al mercado después de comisión, así que la puerta pública permanece cerrada. Sin ventaja estadística tras comisión, la lectura pública es WAIT. Un precio, un indicador o una noticia pueden fallar. Cuando faltan, la casilla dice sin dato y no se inventa el número.</p>
+        <p>Los comentarios se guardan en el servidor cuando usas la web publicada. No incluyas contraseñas ni claves. En el teléfono y en Windows, la aceptación de esta política queda solo en este aparato.</p>
+        <p>Polymarket puede restringir el uso según la región, incluido Estados Unidos. La mesa comprueba esa restricción por dentro y no la muestra en el escritorio. Tú decides si abres esa plataforma. Esta pantalla sigue siendo solo lectura aunque no figure restricción.</p>
+        <p>La probabilidad experimental, el score y cualquier lado UP o DOWN no garantizan el resultado. La mesa no envía la orden. No se recomienda apostar. La operación real está deshabilitada. El registro en papel no autoriza dinero real.</p>
+      </div>
+      <div class="policy-actions">
+        <button class="neon-button" id="policyAccept" type="button">Acepto</button>
+      </div>
     </section>
   </div>
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
@@ -88,34 +91,7 @@
       </section>
 
       <div class="dashboard-grid" id="terminal">
-        <section class="panel chart-panel">
-          <div class="panel-head chart-head">
-            <div><div class="panel-kicker">PRIMARY TERMINAL <span class="cyan-dot"></span></div><h1>BTC / USDT <span class="heading-muted">· 5 MIN</span></h1></div>
-            <div class="chart-actions"><span class="exchange-pill">TRADINGVIEW</span><a href="https://www.tradingview.com/chart/?symbol=BINANCE%3ABTCUSDT" target="_blank" rel="noopener">ABRIR GRÁFICO ↗</a></div>
-          </div>
-          <div class="tv-wrap">
-            <div id="tv_chart" class="tv-chart">
-              <div class="tv-fallback"><span class="loader-ring"></span><b>CARGANDO TRADINGVIEW</b><small>BINANCE:BTCUSDT · 5m</small></div>
-            </div>
-          </div>
-          <div class="chart-foot"><span><i class="source-dot"></i> Gráfico TradingView · símbolo BINANCE:BTCUSDT</span><span>Precio principal: Binance Spot <b id="chartLast">sin dato</b></span></div>
-        </section>
-
-        <aside class="right-column">
-          <section class="panel signal-panel" id="decisionPanel">
-            <div class="panel-head compact-head"><div><div class="panel-kicker">CONTEXTO TÉCNICO · NO DECIDE</div><h2>LECTURA BINANCE</h2></div><span class="engine-status" id="engineStatus">WAIT</span></div>
-            <div class="signal-core wait" id="signalCore">
-              <div class="signal-word" id="signalWord">WAIT</div>
-              <div class="signal-sub" id="signalSubtitle">ESPERANDO DATOS REALES</div>
-              <div class="signal-score"><span>LECTURA TÉCNICA</span><b id="signalScore">sin dato / 100</b></div>
-              <div class="score-track"><span id="scoreFill"></span></div>
-            </div>
-            <div class="signal-reason" id="signalReason">El motor necesita velas cerradas suficientes.</div>
-            <div class="factor-list" id="factorList"></div>
-            <div class="signal-footer"><span>CONTEXTO TÉCNICO · NO DECIDE UP/DOWN</span><span id="signalTime">sin dato</span></div>
-          </section>
-
-          <section class="panel polymarket-panel">
+        <section class="panel polymarket-panel">
             <div class="panel-head compact-head"><div><div class="panel-kicker">PREDICTION MARKET</div><h2>POLYMARKET <span class="poly-live" id="polyConnection">● STATUS</span></h2></div><span class="market-tag small">BTC 5M</span></div>
             <div class="poly-title" id="polyTitle">Buscando mercado activo…</div>
             <div class="poly-slug" id="polySlug">sin dato</div>
@@ -158,6 +134,20 @@
               <div class="paper-line" id="lessonSummary">Lecciones: todavía no hay ventanas con post-mortem.</div>
               <div class="history-list" id="historyList"><div class="paper-line">Historial: esperando ventanas resueltas.</div></div>
             </div>
+          </section>
+
+        <aside class="right-column">
+          <section class="panel signal-panel" id="decisionPanel">
+            <div class="panel-head compact-head"><div><div class="panel-kicker">CONTEXTO TÉCNICO · NO DECIDE</div><h2>LECTURA BINANCE</h2></div><span class="engine-status" id="engineStatus">WAIT</span></div>
+            <div class="signal-core wait" id="signalCore">
+              <div class="signal-word" id="signalWord">WAIT</div>
+              <div class="signal-sub" id="signalSubtitle">ESPERANDO DATOS REALES</div>
+              <div class="signal-score"><span>LECTURA TÉCNICA</span><b id="signalScore">sin dato / 100</b></div>
+              <div class="score-track"><span id="scoreFill"></span></div>
+            </div>
+            <div class="signal-reason" id="signalReason">El motor necesita velas cerradas suficientes.</div>
+            <div class="factor-list" id="factorList"></div>
+            <div class="signal-footer"><span>CONTEXTO TÉCNICO · NO DECIDE UP/DOWN</span><span id="signalTime">sin dato</span></div>
           </section>
 
           <section class="panel range-panel">
@@ -230,7 +220,7 @@
 
         <div class="learn-pane active" data-pane="precios">
           <details class="panel learn-card" open><summary>Precio en vivo y price to beat</summary>
-            <p><b>Qué es.</b> El precio en vivo es el último TWAP Chainlink de 60 segundos que Polymarket publica para esta ventana. El price to beat es la barrera de la misma ventana. Los dos salen de Polymarket, se muestran uno al lado del otro y tienen el mismo peso. El gráfico de TradingView y el spot de Binance no sustituyen estos dos números.</p>
+            <p><b>Qué es.</b> El precio en vivo es el último TWAP Chainlink de 60 segundos que Polymarket publica para esta ventana. El price to beat es la barrera de la misma ventana. Los dos salen de Polymarket, se muestran uno al lado del otro y tienen el mismo peso. El spot de Binance no sustituye estos dos números.</p>
             <p><b>De dónde sale.</b> Price to beat: metadatos Gamma del evento <code>btc-updown-5m</code>. Precio en vivo: historial público <code>polymarket.com/api/crypto/price-history</code> con TWAP de 60 s. La mesa sigue comparando por dentro lo mostrado con lo que publica Polymarket, con dos decimales.</p>
             <p><b>El punto.</b> Junto a cada precio hay un punto pequeño. Verde: ese número coincide con Polymarket. Rojo: no coincide, o falta el dato. El punto no sustituye el precio.</p>
             <p><b>Cómo se lee.</b> Si el TWAP final queda igual o por encima del price to beat, el resultado es UP. Si queda por debajo, es DOWN. La distancia es precio en vivo menos barrera. Si falta un número, la casilla dice sin dato y no se inventa.</p>
@@ -248,11 +238,11 @@
             <p><b>Cómo se lee.</b> Sirven de contexto del mercado spot. Un spread amplio en Binance no es el spread del contrato UP o DOWN.</p>
             <p><b>Ejemplo.</b> High $49,729, low $48,611, volumen 641.10M y spread 0.00 bps describen Binance en ese momento. El precio grande de la izquierda sigue siendo el TWAP de Polymarket.</p>
           </details>
-          <details class="panel learn-card"><summary>Gráfico TradingView y cambio por temporalidad</summary>
-            <p><b>Qué es.</b> El gráfico es TradingView del símbolo BINANCE:BTCUSDT en velas de 5 minutos. La franja de temporalidades muestra el cambio de 24h, 4h, 1h, 30m, 15m, 10m y 5m.</p>
-            <p><b>De dónde sale.</b> TradingView carga el gráfico. Los porcentajes se calculan con velas cerradas de Binance.</p>
-            <p><b>Cómo se lee.</b> El gráfico ayuda a ver el camino del spot. No decide UP o DOWN. Un 5m verde puede convivir con un TWAP por debajo de la barrera.</p>
-            <p><b>Ejemplo.</b> 5 min +0.12% y 1 hora −0.40% dicen que el spot rebotó en el tramo corto y sigue abajo en la hora. La resolución mira el TWAP contra el price to beat.</p>
+          <details class="panel learn-card"><summary>Cambio por temporalidad</summary>
+            <p><b>Qué es.</b> La franja de temporalidades muestra el cambio de 24h, 4h, 1h, 30m, 15m, 10m y 5m.</p>
+            <p><b>De dónde sale.</b> Los porcentajes se calculan con velas cerradas de Binance.</p>
+            <p><b>Cómo se lee.</b> Un 5m verde puede convivir con un TWAP por debajo de la barrera. La resolución mira el TWAP contra el price to beat.</p>
+            <p><b>Ejemplo.</b> 5 min +0.12% y 1 hora −0.40% dicen que el spot rebotó en el tramo corto y sigue abajo en la hora.</p>
           </details>
         </div>
 
@@ -399,7 +389,7 @@
       </section>
 
       <footer class="footer-bar">
-        <div class="footer-brand"><b>5TC</b><span>v2.3</span></div>
+        <div class="footer-brand"><b>5TC</b><span>v2.4</span></div>
         <div class="footer-right"><span id="systemFooter">SISTEMA INICIALIZANDO</span><span class="footer-feedback"><button id="feedbackFooter" class="text-button">ENVIAR COMENTARIO</button><span id="windowCountBadge" class="window-count" title="Ventanas recolectadas">sin dato</span></span><button id="adminOpen" class="admin-link" title="Panel privado">ADMIN</button></div>
       </footer>
     </main>
@@ -454,9 +444,9 @@
     </section>
   </div>
 
-  <script src="/js/indicators.js?v=2.3"></script>
-  <script src="/js/engine.js?v=2.3"></script>
-  <script src="/js/5tc.js?v=2.3"></script>
+  <script src="/js/indicators.js?v=2.4"></script>
+  <script src="/js/engine.js?v=2.4"></script>
+  <script src="/js/5tc.js?v=2.4"></script>
   <script>
     (function () {
       try {

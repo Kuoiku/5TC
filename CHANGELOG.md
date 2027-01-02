@@ -1,5 +1,12 @@
 # 5TC — CHANGELOG
 
+## v2.4 — 2027-01-02
+
+- Política y privacidad deja el botón Acepto fijo abajo en cualquier pantalla. El texto se desplaza encima y el botón no queda bajo la barra de navegación.
+- Sale el panel del gráfico TradingView. Polymarket ocupa el espacio principal y Lectura Binance con Rango y flujo quedan al lado en escritorio y debajo en el teléfono.
+- LEARN deja de explicar el gráfico y conserva el cambio por temporalidad.
+- El resto de la mesa de v2.3 se mantiene.
+
 ## v2.3 — 2027-01-02
 
 - La mesa de v2.1 se mantiene. El aviso de geobloqueo y la línea de comprobación salen del escritorio.

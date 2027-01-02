@@ -372,7 +372,7 @@
     $('systemFooter').textContent = mode === 'live' ? 'WEBSOCKET ACTIVO · BINANCE SPOT' : mode === 'rest' ? 'REST ACTIVO · STREAM NO DISPONIBLE' : 'FUENTE DE MERCADO SIN CONEXIÓN';
     const polyLive = state.twap && Number.isFinite(Number(state.twap.livePrice));
     $('priceSource').textContent = polyLive
-      ? 'Polymarket · TWAP Chainlink 60 s. El gráfico de abajo sigue siendo Binance.'
+      ? 'Polymarket · TWAP Chainlink 60 s. El spot de Binance queda aparte.'
       : 'Sin TWAP público de Polymarket · no se muestra Binance como si fuera el precio de la página';
     const label = mode === 'live' ? 'LIVE STREAM' : mode === 'rest' ? 'REST FALLBACK' : 'OFFLINE';
     $('sideLiveText').textContent = mode === 'live' ? 'LIVE' : mode === 'rest' ? 'REST' : 'OFF';
@@ -385,8 +385,6 @@
     const polyPrice = state.twap && Number(state.twap.livePrice);
     if (Number.isFinite(polyPrice)) $('btcPrice').textContent = money(polyPrice, 2);
     else $('btcPrice').textContent = 'sin dato';
-    const price = state.price;
-    if (Number.isFinite(price)) $('chartLast').textContent = money(price, 2);
     if (state.ticker) {
       const c = Number(state.ticker.priceChangePercent);
       const node = $('priceChange'); node.textContent = pct(c); node.className = 'change ' + (c > 0 ? 'up' : c < 0 ? 'down' : 'neutral');
@@ -1122,42 +1120,6 @@
   async function registerVisit() {
     try { await fetch(API + '/visit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: '/'})}); } catch (_) {}
   }
-  function loadTradingView() {
-    const container = $('tv_chart');
-    const fallback = container.querySelector('.tv-fallback');
-    const script = document.createElement('script');
-    script.src = 'https://s3.tradingview.com/tv.js';
-    script.async = true;
-    script.onload = () => {
-      if (!window.TradingView) { if (fallback) fallback.innerHTML = '<b>TRADINGVIEW NO DISPONIBLE</b><small>El precio de Binance sigue por su cuenta.</small>'; return; }
-      container.innerHTML = '';
-      window.dispatchEvent(new Event('resize'));
-      new window.TradingView.widget({
-        autosize: true, symbol: 'BINANCE:BTCUSDT', interval: '5', timezone: 'America/Costa_Rica', theme: 'dark', style: '1', locale: 'es',
-        enable_publishing: false, allow_symbol_change: false, hide_side_toolbar: true, withdateranges: false, details: false, hotlist: false, calendar: false,
-        save_image: false, show_popup_button: false, studies: [], container_id: 'tv_chart'
-      });
-    };
-    script.onerror = () => { if (fallback) fallback.innerHTML = '<b>TRADINGVIEW SIN CONEXIÓN</b><small>El precio Binance permanece separado cuando está disponible.</small>'; };
-    document.head.appendChild(script);
-  }
-  function deskReady() {
-    const price = $('btcPrice')?.textContent || '';
-    const beat = $('heroStrikeValue')?.textContent || '';
-    const book = $('polyUp')?.textContent || '';
-    const decision = $('decisionAction')?.textContent || '';
-    return price && price !== 'sin dato' && beat && beat !== 'sin dato' && book && book !== 'sin dato' && decision && decision !== 'sin dato';
-  }
-  function scheduleTradingView() {
-    if (state.tvStarted) return;
-    const start = () => {
-      if (state.tvStarted) return;
-      state.tvStarted = true;
-      loadTradingView();
-    };
-    const timer = setInterval(() => { if (deskReady()) { clearInterval(timer); start(); } }, 120);
-    setTimeout(() => { clearInterval(timer); start(); }, 1600);
-  }
   function scheduleSecondary() {
     const run = () => {
       loadNews(true);
@@ -1199,7 +1161,6 @@
     fetch(API + '/health').then(r => r.json()).then(d => { state.authMode = d.auth || 'password'; }).catch(() => {});
     loadPaper().catch(() => {});
     loadGeoblock().catch(() => {});
-    scheduleTradingView();
     scheduleSecondary();
     window.addEventListener('resize', () => { renderIndicators(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshCore(false); loadTicker().catch(() => {}); loadTwap().catch(() => {}); } });
